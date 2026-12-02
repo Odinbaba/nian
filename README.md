@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/hero.jpg" alt="念念" width="100%" />
+  <img src="docs/hero.svg" alt="念念 · 念念不忘，必有回响" width="100%" />
 </p>
 
 <p align="center">

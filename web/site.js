@@ -102,7 +102,8 @@
     };
   })();
 
-  // ------------------------------------------------------------------ hero: two threads come in and tie the knot
+  // ------------------------------------------------------------------ hero: one thread from each side, tied into the knot
+  // Each side is a single path — the thread and its half of the knot — so it draws in one stroke with no seam.
   const hero = $('.hero');
   const tie = $('#tie');
   const knot = $('#knot');
@@ -111,73 +112,90 @@
   for (const el of Object.values(P)) el.setAttribute('pathLength', '1');
   for (const el of [P.lp, P.rp, P.lg, P.rg]) el.style.strokeDasharray = '1';
   for (const el of [P.lb, P.rb]) {
-    el.style.strokeDasharray = '0.05 2';
-    el.style.strokeDashoffset = '0.05';
+    el.style.strokeDasharray = '0.035 2';
+    el.style.strokeDashoffset = '0.035';
   }
+  const nums = (d) => d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  const HALF = {
+    L: nums('M80 204 C104 172 126 152 128 124 C130 86 100 60 76 74 C50 90 58 126 96 140 C122 150 152 150 178 132'),
+    R: nums('M176 204 C152 172 130 152 128 124 C126 86 156 60 180 74 C206 90 198 126 160 140 C134 150 104 150 78 132'),
+  };
   let W = 0;
   let H = 0;
-  let ends = { L: [0, 0], R: [0, 0], C: [0, 0] };
+  let box = { x: 0, y: 0, s: 1 };
+  let pulseAt = -1e9;
   const layoutTie = () => {
     const hr = hero.getBoundingClientRect();
     const kr = knot.getBoundingClientRect();
-    W = hr.width;
-    H = hr.height;
-    tie.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    const sx = kr.width / 176;
-    const sy = kr.height / 186;
-    const map = (x, y) => [kr.left - hr.left + (x - 40) * sx, kr.top - hr.top + (y - 40) * sy];
-    ends = { L: map(80, 204), R: map(176, 204), C: map(128, 124) };
+    if (hr.width !== W || hr.height !== H) {
+      W = hr.width;
+      H = hr.height;
+      tie.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    }
+    box = { x: kr.left - hr.left, y: kr.top - hr.top, s: kr.width / 176 };
   };
-  const thread = (side, t) => {
-    const [ex, ey] = side < 0 ? ends.L : ends.R;
-    const sx = side < 0 ? -30 : W + 30;
+  // Knot coordinates → hero coordinates, breathing and pulsing around the crossing point (128, 124).
+  const knotMap = (now) => {
+    const k = Math.min(1, (now - pulseAt) / 700);
+    const scale = 1 + (reduce ? 0 : 0.012 * Math.sin(now / 900)) + 0.13 * Math.sin(Math.PI * k) * (1 - k);
+    return (x, y) => [box.x + (128 + (x - 128) * scale - 40) * box.s, box.y + (124 + (y - 124) * scale - 40) * box.s];
+  };
+  const f = (n) => n.toFixed(1);
+  const side = (which, t, map) => {
+    const n = HALF[which];
+    const left = which === 'L';
+    const [ex, ey] = map(n[0], n[1]);
+    const sx = left ? -30 : W + 30;
     const sy = Math.min(H * 0.92, ey + H * 0.24);
-    const s1 = Math.sin(t * 0.8 + (side < 0 ? 0 : 2)) * 16;
-    const s2 = Math.cos(t * 0.6 + (side < 0 ? 1 : 3)) * 12;
+    const s1 = reduce ? 0 : Math.sin(t * 0.8 + (left ? 0 : 2)) * 16;
+    const s2 = reduce ? 0 : Math.cos(t * 0.6 + (left ? 1 : 3)) * 10;
     const dx = ex - sx;
-    const c1 = [sx + dx * 0.34, sy - H * 0.3 + s1];
-    // Arrive along the knot's own tail direction so the join is seamless.
     const L = H * 0.15 + s2;
-    const c2 = [ex + (side < 0 ? -0.6 : 0.6) * L, ey + 0.8 * L];
-    return `M${sx.toFixed(1)} ${sy.toFixed(1)} C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    // The last handle points back along the knot's own tail, so the thread flows straight into it.
+    let d = `M${f(sx)} ${f(sy)} C${f(sx + dx * 0.34)} ${f(sy - H * 0.3 + s1)} ${f(ex + (left ? -0.6 : 0.6) * L)} ${f(ey + 0.8 * L)} ${f(ex)} ${f(ey)}`;
+    for (let i = 2; i < n.length; i += 6) {
+      const a = map(n[i], n[i + 1]);
+      const b = map(n[i + 2], n[i + 3]);
+      const c = map(n[i + 4], n[i + 5]);
+      d += ` C${f(a[0])} ${f(a[1])} ${f(b[0])} ${f(b[1])} ${f(c[0])} ${f(c[1])}`;
+    }
+    return d;
   };
   let drawn = reduce ? 1 : 0;
   const beads = [];
-  const runBead = (side, dur = 1300) => new Promise((done) => beads.push({ side, t0: performance.now(), dur, done }));
+  const runBead = (s, dur = 1700) => new Promise((done) => beads.push({ side: s, t0: performance.now(), dur, done }));
   const frame = (now) => {
-    if (scrollY > H + 50 && !beads.length) return requestAnimationFrame(frame);
+    if (scrollY > H + 50 && !beads.length && drawn >= 1) return requestAnimationFrame(frame);
     layoutTie();
-    const t = reduce ? 0 : now / 1000;
-    const dl = thread(-1, t);
-    const dr = thread(1, t);
-    P.lp.setAttribute('d', dl);
-    P.lg.setAttribute('d', dl);
-    P.lb.setAttribute('d', dl);
-    P.rp.setAttribute('d', dr);
-    P.rg.setAttribute('d', dr);
-    P.rb.setAttribute('d', dr);
+    const t = now / 1000;
+    const map = knotMap(now);
+    const dl = side('L', t, map);
+    const dr = side('R', t, map);
+    for (const el of [P.lp, P.lg, P.lb]) el.setAttribute('d', dl);
+    for (const el of [P.rp, P.rg, P.rb]) el.setAttribute('d', dr);
     const off = String(1 - drawn);
     P.lp.style.strokeDashoffset = P.lg.style.strokeDashoffset = P.rp.style.strokeDashoffset = P.rg.style.strokeDashoffset = off;
     tie.style.opacity = drawn > 0.002 ? '1' : '0';
     for (const b of beads.slice()) {
       const k = Math.min(1, (now - b.t0) / b.dur);
       const el = b.side < 0 ? P.lb : P.rb;
-      el.style.opacity = k < 0.04 ? k * 25 : k > 0.94 ? (1 - k) * 16 : 1;
-      el.style.strokeDashoffset = String(0.05 - ease(k) * 1.05);
+      el.style.opacity = k < 0.04 ? k * 25 : k > 0.92 ? (1 - k) * 12 : 1;
+      el.style.strokeDashoffset = String(0.035 - ease(k) * 1.035);
       if (k >= 1) {
         el.style.opacity = '0';
         beads.splice(beads.indexOf(b), 1);
         b.done();
       }
     }
-    if (!reduce || beads.length) requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
   };
 
   const knotCenter = () => {
     const r = knot.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height * 0.42];
+    return [r.left + r.width / 2, r.top + r.height * 0.45];
   };
   const pulse = () => {
+    pulseAt = performance.now();
     mark.classList.remove('pulse');
     void mark.offsetWidth;
     mark.classList.add('pulse');
@@ -187,37 +205,35 @@
     layoutTie();
     requestAnimationFrame(frame);
     if (reduce) {
-      body.classList.add('knotting', 'tied', 'ready');
+      body.classList.add('tied', 'ready');
       return;
     }
     await sleep(250);
     const t0 = performance.now();
     await new Promise((done) => {
       const grow = (now) => {
-        const k = Math.min(1, (now - t0) / 1150);
-        drawn = ease(k);
+        const k = Math.min(1, (now - t0) / 2600);
+        // Quick across the screen, slower as it loops into the knot.
+        drawn = 1 - Math.pow(1 - k, 2.4);
         if (k < 1) requestAnimationFrame(grow);
         else done();
       };
       requestAnimationFrame(grow);
     });
-    body.classList.add('knotting');
-    await sleep(1450);
     body.classList.add('tied');
+    pulse();
     const [x, y] = knotCenter();
     fx.burst(x, y, 0.9);
     await sleep(650);
     body.classList.add('ready');
-    // Now and then, a light runs along a thread into the knot.
-    let side = -1;
+    let s = -1;
     for (;;) {
       await sleep(6500 + Math.random() * 3000);
       if (document.hidden || scrollY > innerHeight) continue;
-      await runBead((side = -side));
+      await runBead((s = -s));
       pulse();
     }
   };
-  addEventListener('resize', () => layoutTie());
   intro();
 
   // ------------------------------------------------------------------ press and hold to 念
@@ -252,7 +268,7 @@
       btn.classList.remove('on');
       set(0);
       navigator.vibrate?.(18);
-      await Promise.all([runBead(-1, 700), runBead(1, 700)]);
+      await Promise.all([runBead(-1, 1100), runBead(1, 1100)]);
       pulse();
       const [x, y] = knotCenter();
       fx.burst(x, y, 1.15);
@@ -478,7 +494,7 @@
         show(toast, true);
         await sleep(1700);
         show(toast, false);
-        await moveTo($('.dl-window'), 1400);
+        await moveTo($('.dk-window'), 1400);
         await sleep(900);
       }
     };
@@ -514,7 +530,12 @@
     const card = id && document.getElementById(id);
     if (!card) return;
     card.classList.add('suggest');
-    $('#cta').textContent = id === 'dl-apk' ? '下载 Android 版' : '下载 Windows 版';
+    // The main button downloads the right build directly; other platforms stay one click away.
+    const cta = $('#cta');
+    cta.textContent = id === 'dl-apk' ? '下载 Android 版' : '下载 Windows 版';
+    const sync = () => (cta.href = card.href);
+    sync();
+    new MutationObserver(sync).observe(card, { attributes: true, attributeFilter: ['href'] });
   })();
   $('#verify-link').addEventListener('click', () => ($('#verify').open = true));
 
@@ -532,7 +553,7 @@
       }),
     { threshold: 0.18 },
   );
-  $$('.spine-host h2, .spine-host .eyebrow, .form-copy p, .timeline li, .f-copy p, .shot, .desk-copy p, .gestures, .desk-live, .play article, .trio, .dl-card, .steps li, .faq details, .quiet .sub').forEach((el, i) => {
+  $$('.spine-host h2, .spine-host .eyebrow, .form-copy p, .timeline li, .f-copy p, .shot, .desk-copy p, .gestures, .desk-live, .play article, .trio, .dl-card, .steps li, .faq details, .quiet .sub, .oss-card').forEach((el, i) => {
     el.classList.add('reveal');
     el.style.transitionDelay = (i % 5) * 70 + 'ms';
     io.observe(el);

@@ -691,7 +691,7 @@ body.intro:not(.js) .knot path {
   place-items: center;
 }
 .float-orb i,
-.dl-orb .ring {
+.dk-orb .ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -885,7 +885,7 @@ body.intro:not(.js) .knot path {
   font-size: 12px;
   user-select: none;
 }
-.dl-window {
+.dk-window {
   position: absolute;
   left: 7%;
   top: 9%;
@@ -895,29 +895,29 @@ body.intro:not(.js) .knot path {
   background: rgba(240, 238, 245, 0.92);
   box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6);
 }
-.dl-bar {
+.dk-bar {
   display: flex;
   gap: 6px;
   padding: 10px 12px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
 }
-.dl-bar i {
+.dk-bar i {
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: #d5d2dc;
 }
-.dl-lines {
+.dk-lines {
   padding: 16px 18px;
   display: grid;
   gap: 11px;
 }
-.dl-lines i {
+.dk-lines i {
   height: 7px;
   border-radius: 4px;
   background: #d9d6e0;
 }
-.dl-task {
+.dk-task {
   position: absolute;
   left: 0;
   right: 0;
@@ -930,18 +930,18 @@ body.intro:not(.js) .knot path {
   background: rgba(14, 16, 26, 0.72);
   backdrop-filter: blur(10px);
 }
-.dl-task i {
+.dk-task i {
   width: 14px;
   height: 14px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.2);
 }
-.dl-task span {
+.dk-task span {
   margin-left: auto;
   color: rgba(255, 255, 255, 0.7);
   font-variant-numeric: tabular-nums;
 }
-.dl-orb {
+.dk-orb {
   position: absolute;
   right: 4.5%;
   bottom: 13%;
@@ -953,7 +953,7 @@ body.intro:not(.js) .knot path {
   z-index: 5;
   transition: transform 0.5s var(--ease);
 }
-.dl-orb .halo {
+.dk-orb .halo {
   position: absolute;
   inset: -8px;
   border-radius: 50%;
@@ -966,19 +966,19 @@ body.intro:not(.js) .knot path {
     opacity: 0.5;
   }
 }
-.dl-orb::after {
+.dk-orb::after {
   content: '';
   position: absolute;
   inset: 3px;
   border-radius: 50%;
   background: #0d0a12;
 }
-.dl-orb span {
+.dk-orb span {
   position: relative;
   z-index: 1;
   font-size: 22px;
 }
-.dl-orb.pulse {
+.dk-orb.pulse {
   animation: orb-pulse 0.7s var(--ease);
 }
 @keyframes orb-pulse {
@@ -989,8 +989,8 @@ body.intro:not(.js) .knot path {
     transform: scale(0.94);
   }
 }
-.dl-tip,
-.dl-toast {
+.dk-tip,
+.dk-toast {
   position: absolute;
   right: calc(4.5% + 58px);
   bottom: calc(13% + 8px);
@@ -1004,20 +1004,20 @@ body.intro:not(.js) .knot path {
   transform: translateX(8px);
   transition: opacity 0.35s, transform 0.35s var(--ease);
 }
-.dl-tip b {
+.dk-tip b {
   color: #f6f0e9;
   margin-right: 8px;
 }
-.dl-toast {
+.dk-toast {
   color: #ffb3a0;
 }
-.dl-tip.show,
-.dl-toast.show {
+.dk-tip.show,
+.dk-toast.show {
   opacity: 1;
   transform: none;
 }
-.dl-card,
-.dl-panel {
+.dk-card,
+.dk-panel {
   position: absolute;
   right: 4.5%;
   bottom: calc(13% + 58px);
@@ -1032,19 +1032,19 @@ body.intro:not(.js) .knot path {
   filter: blur(6px);
   transition: transform 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.12), opacity 0.4s, filter 0.4s;
 }
-.dl-card.show,
-.dl-panel.show {
+.dk-card.show,
+.dk-panel.show {
   transform: none;
   opacity: 1;
   filter: none;
 }
-.dl-card {
+.dk-card {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 10px;
   padding: 12px;
 }
-.dl-card .glyph {
+.dk-card .glyph {
   width: 34px;
   height: 34px;
   border-radius: 11px;
@@ -1053,22 +1053,22 @@ body.intro:not(.js) .knot path {
   font-size: 19px;
   background: rgba(255, 255, 255, 0.1);
 }
-.dl-card small,
-.dl-panel small {
+.dk-card small,
+.dk-panel small {
   display: block;
   color: rgba(246, 240, 233, 0.55);
   font-size: 10.5px;
 }
-.dl-card b {
+.dk-card b {
   font-size: 13px;
 }
-.dl-card .acts {
+.dk-card .acts {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
 }
-.dl-card .acts span,
+.dk-card .acts span,
 .dp-presets span {
   display: grid;
   place-items: center;
@@ -1079,15 +1079,15 @@ body.intro:not(.js) .knot path {
   font-weight: 600;
   transition: transform 0.2s, background 0.2s;
 }
-.dl-card .acts .go {
+.dk-card .acts .go {
   background: var(--thread);
 }
-.dl-card .acts .go.press,
+.dk-card .acts .go.press,
 .dp-presets span.press {
   transform: scale(0.9);
   background: linear-gradient(100deg, rgba(255, 77, 115, 0.5), rgba(255, 179, 107, 0.45));
 }
-.dl-panel {
+.dk-panel {
   padding: 12px;
   display: grid;
   gap: 8px;
@@ -1140,7 +1140,7 @@ body.intro:not(.js) .knot path {
   font-family: var(--serif);
   font-size: 12px;
 }
-.dl-cursor {
+.dk-cursor {
   position: absolute;
   z-index: 9;
   left: 70%;
@@ -1151,7 +1151,7 @@ body.intro:not(.js) .knot path {
   transition: left 0.9s var(--ease), top 0.9s var(--ease), transform 0.15s;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
 }
-.dl-cursor.down {
+.dk-cursor.down {
   transform: scale(0.85);
 }
 
@@ -1901,7 +1901,7 @@ footer p {
   }
 }
 @media (max-width: 560px) {
-  .nav nav a:not(.pill) {
+  .nav nav a:not(.pill):not(.gh) {
     display: none;
   }
   .phone {
@@ -1938,5 +1938,223 @@ footer p {
   .knot path,
   .foot-knot path {
     stroke-dashoffset: 0 !important;
+  }
+}
+
+/* The knot is drawn as part of the two threads; the SVG mark only holds its place. */
+body.js .knot {
+  visibility: hidden;
+}
+
+/* ---------------------------------------------------------------- github */
+.nav .gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  color: var(--ink2);
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.nav .gh:hover {
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+}
+.hero .meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 22px 0 0;
+  font-size: 13.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink3);
+  opacity: 0;
+  transition: opacity 1s var(--ease) 0.35s;
+}
+.ready .hero .meta {
+  opacity: 1;
+}
+.hero .meta a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 0.2s;
+}
+.hero .meta a:hover {
+  color: var(--ink);
+}
+.hero .meta svg {
+  width: 15px;
+  height: 15px;
+}
+.hero .meta i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--ink3);
+}
+
+/* ---------------------------------------------------------------- download cards */
+.dl-card {
+  position: relative;
+  overflow: hidden;
+  gap: 4px;
+  padding: 26px 24px 22px;
+}
+.dl-card .ico {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: #ffd0d8;
+  background: linear-gradient(150deg, rgba(255, 93, 122, 0.22), rgba(255, 179, 107, 0.12));
+  border: 1px solid rgba(255, 140, 150, 0.25);
+}
+.dl-card .go {
+  margin-top: 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink2);
+  transition: color 0.2s, transform 0.3s var(--ease);
+}
+.dl-card:hover .go {
+  color: #ffb3c1;
+  transform: translateY(2px);
+}
+.dl-card.suggest {
+  order: -1;
+  box-shadow: 0 30px 60px -30px rgba(255, 77, 115, 0.6);
+}
+.dl-card.suggest::after {
+  content: '推荐给这台设备';
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  font-size: 11.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--thread);
+}
+.dl-card.suggest .go {
+  color: #ffb3c1;
+}
+
+/* ---------------------------------------------------------------- open source band */
+.oss {
+  padding-top: 40px;
+  padding-bottom: 40px;
+}
+.oss-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 34px;
+  padding: 40px 44px;
+  border-radius: 30px;
+  background: radial-gradient(70% 140% at 0% 0%, rgba(255, 77, 115, 0.14), transparent 60%), rgba(14, 11, 18, 0.92);
+  border: 1px solid var(--line2);
+  overflow: hidden;
+  transition: border-color 0.3s, transform 0.4s var(--ease);
+}
+.oss-card:hover {
+  border-color: rgba(255, 140, 150, 0.45);
+  transform: translateY(-3px);
+}
+.oss-mark {
+  width: 84px;
+  height: 84px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  color: #f6f0e9;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line2);
+}
+.oss-mark svg {
+  width: 44px;
+  height: 44px;
+}
+.oss-text .eyebrow {
+  margin-bottom: 8px;
+}
+.oss-text h2 {
+  font-size: clamp(24px, 2.6vw, 32px);
+}
+.oss-text p:not(.eyebrow) {
+  margin: 12px 0 0;
+  color: var(--ink2);
+  font-size: 15.5px;
+  max-width: 560px;
+}
+.oss-meta {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.oss-meta li {
+  font-size: 12.5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  color: var(--ink2);
+  font-family: Consolas, 'Cascadia Code', monospace;
+}
+.oss-go {
+  white-space: nowrap;
+  padding: 13px 22px;
+  border-radius: 16px;
+  background: #f6f0e9;
+  color: #120d14;
+  font-weight: 600;
+  transition: transform 0.3s var(--ease);
+}
+.oss-card:hover .oss-go {
+  transform: translateX(4px);
+}
+
+/* ---------------------------------------------------------------- footer links */
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 22px;
+  margin: 14px 0 6px;
+  font-size: 13.5px;
+}
+.foot-links a {
+  color: var(--ink2);
+  transition: color 0.2s;
+}
+.foot-links a:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 980px) {
+  .oss-card {
+    grid-template-columns: 1fr;
+    text-align: center;
+    justify-items: center;
+    padding: 34px 26px;
+    gap: 22px;
+  }
+  .oss-meta {
+    justify-content: center;
+  }
+}
+@media (max-width: 560px) {
+  .nav .gh span {
+    display: none;
+  }
+  .nav .gh {
+    padding: 7px;
   }
 }
