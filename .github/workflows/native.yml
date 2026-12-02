@@ -20,7 +20,12 @@ jobs:
       - run: npm ci && npm run build
       - run: npx electron-builder --mac --publish never
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
-      - run: lipo -verify_arch arm64 x86_64 release/mac-universal/*.app/Contents/MacOS/*
+      - name: Verify both architectures in the bundle executable
+        run: |
+          apps=(release/mac-universal/*.app)
+          test "${#apps[@]}" = 1
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Contents/Info.plist")
+          lipo "${apps[0]}/Contents/MacOS/$executable" -verify_arch arm64 x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: macOS-DMG-ci-not-for-distribution
@@ -38,14 +43,7 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: client/package-lock.json }
       - run: npm ci && npm run cap:sync:ios
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
-      - name: Build for iPhone Simulator
-        run: |
-          xcodebuild -version
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/nian-ios" \
-            CODE_SIGNING_ALLOWED=NO build
-      - name: Launch and reopen on iPhone Simulator
-        timeout-minutes: 8
+      - name: Start the simulator while building
         run: |
           device=$(xcrun simctl list --json devices available | node -pe '
             const devices = JSON.parse(require("node:fs").readFileSync(0, "utf8")).devices;
@@ -55,6 +53,18 @@ jobs:
             if (!phone) throw new Error("No iPhone simulator available");
             phone.udid;
           ')
+          echo "NIAN_SIMULATOR=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+      - name: Build for iPhone Simulator
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/nian-ios" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Launch and reopen on iPhone Simulator
+        timeout-minutes: 12
+        run: |
+          device="$NIAN_SIMULATOR"
           xcrun simctl bootstatus "$device" -b
           product="$RUNNER_TEMP/nian-ios/Build/Products/Debug-iphonesimulator/App.app"
           bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$product/Info.plist")
