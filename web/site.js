@@ -370,7 +370,14 @@
         el.setAttribute('pathLength', '1');
         el.style.strokeDasharray = '1';
       }
-      knots.innerHTML = nodes.map(([x, y]) => `<circle class="node" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/>`).join('');
+      knots.replaceChildren(...nodes.map(([x, y]) => {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        node.setAttribute('class', 'node');
+        node.setAttribute('cx', x.toFixed(1));
+        node.setAttribute('cy', y.toFixed(1));
+        node.setAttribute('r', '5');
+        return node;
+      }));
       onScroll();
     };
     const fracAt = (y) => {

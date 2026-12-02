@@ -917,6 +917,12 @@ body.intro:not(.js) .knot path {
   border-radius: 4px;
   background: #d9d6e0;
 }
+.dk-lines i:nth-child(1) { width: 62%; }
+.dk-lines i:nth-child(2) { width: 84%; }
+.dk-lines i:nth-child(3) { width: 48%; }
+.dk-lines i:nth-child(4) { width: 76%; }
+.dk-lines i:nth-child(5) { width: 58%; }
+.dk-lines i:nth-child(6) { width: 70%; }
 .dk-task {
   position: absolute;
   left: 0;

@@ -203,6 +203,12 @@ CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
 write_site() { # $1 = full|acme
   local listen
   if [[ $MODE == sni-mux ]]; then listen="listen 127.0.0.1:$TLS_PORT ssl http2;"; else listen=$'listen 443 ssl http2;\n    listen [::]:443 ssl http2;'; fi
+  local headers='    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    add_header Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()" always;
+    add_header Cross-Origin-Opener-Policy same-origin always;'
   {
     echo "# Managed by nian/deploy/install.sh — re-run the installer instead of editing."
     echo "limit_req_zone \$binary_remote_addr zone=nian_api:2m rate=40r/s;"
@@ -236,12 +242,9 @@ server {
     server_tokens off;
     client_max_body_size 8m;
 
-    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy no-referrer always;
-    add_header X-Frame-Options DENY always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()" always;
-    add_header Cross-Origin-Opener-Policy same-origin always;
+$headers
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header Referrer-Policy;
 
     location = /v1/ws {
         proxy_pass http://127.0.0.1:$APP_PORT;
@@ -253,7 +256,7 @@ server {
         proxy_send_timeout 1h;
         proxy_buffering off;
     }
-    location /v1/ {
+    location ^~ /v1/ {
         limit_req zone=nian_api burst=400 nodelay;
         limit_req_status 429;
         proxy_pass http://127.0.0.1:$APP_PORT;
@@ -263,23 +266,23 @@ server {
         proxy_read_timeout 40s;
         proxy_buffering off;
     }
+    # nginx drops inherited add_header lines once a location sets its own, so each one repeats the full set.
+    location ~ /\.(?!well-known/) { return 404; }
     location /download/ {
         root $WWW;
+$headers
         add_header Content-Disposition attachment always;
         add_header Cache-Control "public, max-age=300" always;
-        add_header X-Content-Type-Options nosniff always;
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox" always;
     }
     location / {
         root $WWW;
         index index.html;
         try_files \$uri \$uri/ =404;
-        add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+$headers
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'" always;
+        add_header Cross-Origin-Resource-Policy same-origin always;
         add_header Cache-Control "public, max-age=300" always;
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options nosniff always;
-        add_header Referrer-Policy no-referrer always;
-        add_header X-Frame-Options DENY always;
     }
 }
 EOF
