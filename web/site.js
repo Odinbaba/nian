@@ -538,13 +538,20 @@
   (async () => {
     const list = $('#sha-list');
     const status = $('#download-status');
+    const version = $('#download-version');
     try {
       const response = await fetch('download/release.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('Download manifest unavailable');
       const r = await response.json();
+      if (!/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/.test(r.version)) throw new Error('Invalid release version');
+      const v = r.version;
+      const names = { apk: `Nian-${v}.apk`, exe: `Nian-Setup-${v}.exe`, portable: `Nian-Portable-${v}.exe`,
+        mac: `Nian-mac-${v}-universal.dmg`, 'linux-x64': `Nian-linux-${v}-x86_64.AppImage`, 'linux-arm64': `Nian-linux-${v}-arm64.AppImage`,
+        'deb-x64': `Nian-linux-${v}-amd64.deb`, 'deb-arm64': `Nian-linux-${v}-arm64.deb` };
       list.textContent = '';
       for (const [k, f] of Object.entries(r.files || {})) {
-        if (!f || !/^Nian-[\w.-]+\.(apk|exe|AppImage|deb|dmg)$/.test(f.name) || !/^[a-f0-9]{64}$/i.test(f.sha256)) continue;
+        if (!Object.hasOwn(names, k) || !f || f.name !== names[k] || typeof f.sha256 !== 'string' ||
+            !/^[a-f0-9]{64}$/i.test(f.sha256) || !Number.isSafeInteger(f.size) || f.size < 1 || f.size > 2 ** 31) continue;
         const card = document.getElementById('dl-' + k);
         if (card) {
           card.href = 'download/' + f.name;
@@ -559,6 +566,16 @@
         }
       }
       if (!list.children.length) throw new Error('Download manifest is empty');
+      if (!$('#dl-exe').hidden || !$('#dl-portable').hidden) {
+        const signing = $('#windows-signing');
+        signing.textContent = typeof r.windowsPublisher === 'string' && r.windowsPublisher.length > 0
+          ? '安装时请核对证书主体：' + r.windowsPublisher : '此清单未核验 Windows 发布者签名。不要绕过系统的安全提示。';
+        signing.hidden = false;
+      }
+      if (version) {
+        version.textContent = `当前发布 · ${r.version}`;
+        version.hidden = false;
+      }
       status.hidden = true;
     } catch {
       list.textContent = '暂时无法读取校验值。下载前请核对 SHA256SUMS.txt。';

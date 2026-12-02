@@ -226,6 +226,7 @@
         <section class="download" id="download" data-knot>
           <p class="eyebrow">下载</p>
           <h2>装在你常用的设备上</h2>
+          <p class="note" id="download-version" hidden></p>
           <div class="dl">
             <a class="dl-card" id="dl-apk" hidden><span class="ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18a.38.38 0 00-.66-.38l-1.86 3.22a11.5 11.5 0 00-9.84 0L5.22 5.92a.38.38 0 00-.66.38L6.4 9.48A10.8 10.8 0 001 18h22a10.8 10.8 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg></span><span class="os">Android</span><b>下载 APK</b><small>Android 7.0 及以上</small><span class="go">下载 ↓</span></a>
             <a class="dl-card" id="dl-exe" hidden><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 5.1l7.4-1v7.2H3V5.1zm0 13.8l7.4 1v-7.1H3v6.1zm8.2 1.1L21 21.4v-8.6h-9.8V20zm0-15.9v7.2H21V2.6l-9.8 1.5z"/></svg></span><span class="os">Windows</span><b>安装版</b><small>Windows 10 / 11</small><span class="go">下载 ↓</span></a>
@@ -244,7 +245,8 @@
             <li><b>一人生成结绳码</b>另一人输入或扫码</li>
             <li><b>对上四个小图案</b>线就系上了</li>
           </ol>
-          <p class="note">Windows 安装包未做代码签名。运行前，请先<a href="#verify" id="verify-link">核对文件校验值</a>。</p>
+          <p class="note" id="windows-signing" hidden></p>
+          <p class="note">新版可在「我们 → 版本更新」检查。安装前请<a href="#verify" id="verify-link">核对校验值</a>；Windows 还应核对发布者。SHA-256 不替代代码签名。</p>
           <details class="verify" id="verify">
             <summary>文件校验值（SHA-256）</summary>
             <ul id="sha-list"><li>…</li></ul>

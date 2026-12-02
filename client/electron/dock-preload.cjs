@@ -9,18 +9,13 @@ contextBridge.exposeInMainWorld('nianDock', {
   ready: () => ipcRenderer.send('dock-ready'),
   onLayout: on('dock-layout'),
   onState: on('dock-state'),
-  onAlert: on('dock-alert'),
+  onCards: on('dock-cards'),
   onAbsorb: on('dock-absorb'),
   onRetract: on('dock-retract'),
-  onPointer: (cb) => {
-    const handler = (_e, point) => cb(point);
-    ipcRenderer.on('dock-pointer', handler);
-    return () => ipcRenderer.removeListener('dock-pointer', handler);
-  },
-  action: (a) => ipcRenderer.send('island-action', plain(a)),
+  onHover: on('dock-hover'),
+  action: (key, action, text) => ipcRenderer.invoke('dock-action', key, action, text),
   cmd: (c) => ipcRenderer.send('dock-cmd', plain(c)),
-  hit: (v) => ipcRenderer.send('dock-hit', !!v),
-  drag: (phase, x, y) => ipcRenderer.send('dock-drag', String(phase), Number(x), Number(y)),
-  idle: () => ipcRenderer.send('dock-idle'),
+  regions: (rects) => ipcRenderer.send('dock-regions', plain(rects)),
+  gesture: (phase) => ipcRenderer.send('dock-gesture', phase),
   menu: () => ipcRenderer.send('dock-menu'),
 });

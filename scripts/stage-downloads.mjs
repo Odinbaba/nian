@@ -1,37 +1,76 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createReadStream, readFileSync } from 'node:fs';
 import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { artifactNames, manifestProof } from '../client/electron/release-manifest.mjs';
 
 const { version } = JSON.parse(readFileSync(new URL('../client/package.json', import.meta.url), 'utf8'));
-const [source, destination] = process.argv.slice(2).map((path) => resolve(path));
-if (!source || !destination) throw new Error('Usage: node scripts/stage-downloads.mjs <artifacts> <download-dir>');
+const args = process.argv.slice(2);
+const publicRelease = args.includes('--public');
+const [source, destination] = args.filter(arg => arg !== '--public').map((path) => resolve(path));
+if (!source || !destination) throw new Error('Usage: node scripts/stage-downloads.mjs <artifacts> <download-dir> [--public]');
 
-const candidates = {
-  apk: `Nian-${version}.apk`,
-  exe: `Nian-Setup-${version}.exe`,
-  portable: `Nian-Portable-${version}.exe`,
-  mac: `Nian-mac-${version}-universal.dmg`,
-  'linux-x64': `Nian-linux-${version}-x86_64.AppImage`,
-  'linux-arm64': `Nian-linux-${version}-arm64.AppImage`,
-  'deb-x64': `Nian-linux-${version}-amd64.deb`,
-  'deb-arm64': `Nian-linux-${version}-arm64.deb`,
-};
+const candidates = artifactNames(version);
+let signer;
+const origin = process.env.VITE_NIAN_UPDATE_SITE ? new URL(process.env.VITE_NIAN_UPDATE_SITE).origin : '';
+if (origin && (!origin.startsWith('https://') || ![origin, `${origin}/`].includes(process.env.VITE_NIAN_UPDATE_SITE))) throw new Error('Invalid update origin');
+if (publicRelease) {
+  const { NIAN_RELEASE_KEY_FILE: file, NIAN_RELEASE_KEY_PASSWORD: passphrase, NIAN_RELEASE_PUBLIC_KEY: pinned } = process.env;
+  if (!file || !pinned) throw new Error('Public staging requires a release signing key and pinned public key');
+  signer = createPrivateKey({ key: readFileSync(file), passphrase });
+  if (signer.asymmetricKeyType !== 'ed25519' || Buffer.from(createPublicKey(signer).export({ format: 'jwk' }).x, 'base64url').toString('hex') !== pinned.toLowerCase()) {
+    throw new Error('Release signing key does not match pinned public key');
+  }
+}
 
-await mkdir(destination, { recursive: true });
-const files = {};
+const input = [];
 for (const [platform, name] of Object.entries(candidates)) {
   const from = join(source, name);
-  const info = await stat(from).catch((e) => {
-    if (e.code !== 'ENOENT') throw e;
-  });
-  if (!info?.isFile() || !info.size) continue;
+  const info = await stat(from).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (info?.isFile() && info.size) input.push({ platform, name, from });
+}
+if (!input.length) throw new Error(`No ${version} packages in ${source}`);
+
+const exes = input.filter(f => f.platform === 'exe' || f.platform === 'portable');
+function verifyWindows(paths) {
+  const { NIAN_RELEASE_KEY_FILE, NIAN_RELEASE_KEY_PASSWORD, ...env } = process.env;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File',
+    fileURLToPath(new URL('./verify-windows-signatures.ps1', import.meta.url)),
+    ...paths], { stdio: 'inherit', env });
+}
+if (publicRelease) {
+  if (exes.length) {
+    if (process.platform !== 'win32') throw new Error('Stage Windows public artifacts on Windows to verify Authenticode signatures.');
+    verifyWindows(exes.map(f => f.from));
+  }
+}
+
+await mkdir(dirname(destination), { recursive: true });
+// The public path must be claimed exclusively, even if two release jobs run at once.
+await mkdir(destination, { recursive: !publicRelease });
+const files = {};
+for (const { platform, name, from } of input) {
   const to = join(destination, name);
   if (from !== to) await copyFile(from, to);
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(to)) hash.update(chunk);
-  files[platform] = { name, size: info.size, sha256: hash.digest('hex') };
+  let size = 0;
+  for await (const chunk of createReadStream(to)) {
+    hash.update(chunk);
+    size += chunk.length;
+  }
+  files[platform] = { name, size, sha256: hash.digest('hex') };
 }
-if (!Object.keys(files).length) throw new Error(`No ${version} packages in ${source}`);
+const manifest = { version, date: new Date().toISOString(), files, windowsPublisher: publicRelease && exes.length ? process.env.NIAN_WINDOWS_PUBLISHER : null };
+if (publicRelease) {
+  if (exes.length) verifyWindows(exes.map(f => join(destination, f.name)));
+  const doc = origin ? manifest : {
+    tag_name: `v${version}`, prerelease: false, draft: false,
+    assets: Object.values(files).map(f => ({ name: f.name, size: f.size, state: 'uploaded', digest: `sha256:${f.sha256}` })),
+  };
+  manifest.signature = sign(null, manifestProof(doc, origin).bytes, signer).toString('hex');
+  if (!origin) console.log(`Include this line in the GitHub release body:\n<!-- nian-manifest-v1:${manifest.signature} -->`);
+}
 await writeFile(join(destination, 'SHA256SUMS.txt'), Object.values(files).map((f) => `${f.sha256}  ${f.name}\n`).join(''));
-await writeFile(join(destination, 'release.json'), JSON.stringify({ version, date: new Date().toISOString(), files }, null, 2) + '\n');
+await writeFile(join(destination, 'release.json'), JSON.stringify(manifest, null, 2) + '\n');

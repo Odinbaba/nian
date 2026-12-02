@@ -96,10 +96,28 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22', cache: npm, cache-dependency-path: client/package-lock.json }
       - run: npm ci && npm run dist:linux
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26', cache-dependency-path: server/go.sum }
+      - run: go build -trimpath -o "$RUNNER_TEMP/nian-relay" .
+        working-directory: server
       - run: |
           version=$(node -p 'require("./package.json").version')
           test "$(dpkg-deb -f "release/Nian-linux-$version-${{ matrix.deb }}.deb" Architecture)" = "${{ matrix.deb }}"
           test -s "release/Nian-linux-$version-${{ matrix.appimage }}.AppImage"
+      - name: Exercise native X11 hit testing on the Debian payload
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool wmctrl openbox dbus-x11 gnome-keyring
+          version=$(node -p 'require("./package.json").version')
+          sudo apt-get install -y "./release/Nian-linux-$version-${{ matrix.deb }}.deb"
+          nian="$(command -v nian)"
+          XDG_CURRENT_DESKTOP=GNOME xvfb-run -a dbus-run-session -- sh -ec '
+            printf %s test-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            openbox >/dev/null 2>&1 &
+            node scripts/keyring-smoke.cjs "$1"
+            node scripts/desktop-pointer-smoke.cjs "$1" --disable-gpu --password-store=gnome-libsecret
+            node scripts/paired-notification-smoke.cjs "$1" "$2" --disable-gpu --password-store=gnome-libsecret
+          ' sh "$nian" "$RUNNER_TEMP/nian-relay"
       - uses: actions/upload-artifact@v4
         with:
           name: Linux-${{ matrix.arch }}

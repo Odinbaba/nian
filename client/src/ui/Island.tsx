@@ -1,5 +1,5 @@
-import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useIsPresent } from 'motion/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Alert } from '../core/types';
 import type { IslandAction } from '../platform';
 import { burst } from './fx';
@@ -36,10 +36,13 @@ function EffectGlyph({ a }: { a: Alert }) {
   );
 }
 
-export function IslandView({ alert, onAction, onClose, external = false }: { alert: Alert; onAction(a: IslandAction): void; onClose(): void; external?: boolean }) {
+export function IslandView({ alert, onAction, onClose, external = false }: { alert: Alert; onAction(a: IslandAction): Promise<boolean>; onClose(): void; external?: boolean }) {
   const persistent = alert.kind === 'reminder';
+  const present = useIsPresent();
   const dur = alert.kind === 'thought' ? 9 : 6.5;
   const [hover, setHover] = useState(false);
+  const busy = useRef(false);
+  const [working, setWorking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const width = Math.min(420, innerWidth - 24);
 
@@ -52,14 +55,21 @@ export function IslandView({ alert, onAction, onClose, external = false }: { ale
   }, [alert.key, alert.effect, external]);
 
   useEffect(() => {
-    if (persistent || hover) return;
+    if (!present || persistent || hover || working) return;
     const t = setTimeout(onClose, dur * 1000);
     return () => clearTimeout(t);
-  }, [persistent, hover, dur, onClose]);
+  }, [present, persistent, hover, working, dur, onClose]);
 
-  const act = (action: IslandAction['action'], text?: string) => {
-    onAction({ key: alert.key, action, text, rid: alert.rid, occ: alert.occ, tid: alert.tid });
-    onClose();
+  const act = async (action: IslandAction['action'], text?: string) => {
+    if (!present || (busy.current && action !== 'dismiss')) return;
+    busy.current = true;
+    setWorking(true);
+    try {
+      if (await onAction({ key: alert.key, action, text, rid: alert.rid, occ: alert.occ, tid: alert.tid })) onClose();
+    } finally {
+      busy.current = false;
+      setWorking(false);
+    }
   };
 
   return (
@@ -99,9 +109,9 @@ export function IslandView({ alert, onAction, onClose, external = false }: { ale
         </div>
         {alert.kind === 'reminder' && (
           <div className="acts">
-            <button onClick={() => act('snooze')}>稍后 10 分</button>
-            <button onClick={() => act('done')}>完成了</button>
-            <button className="go" onClick={() => act('ack')}>
+            <button disabled={working} onClick={() => act('snooze')}>稍后 10 分</button>
+            <button disabled={working} onClick={() => act('done')}>完成了</button>
+            <button disabled={working} className="go" onClick={() => act('ack')}>
               知道啦
             </button>
           </div>
@@ -109,7 +119,7 @@ export function IslandView({ alert, onAction, onClose, external = false }: { ale
         {alert.kind === 'thought' && (
           <div className="acts">
             {['❤️', '抱住', '我也想你'].map((t, i) => (
-              <button key={t} className={i === 2 ? 'go' : ''} onClick={() => act('echo', t)}>
+              <button key={t} disabled={working} className={i === 2 ? 'go' : ''} onClick={() => act('echo', t)}>
                 {t}
               </button>
             ))}
@@ -121,11 +131,15 @@ export function IslandView({ alert, onAction, onClose, external = false }: { ale
   );
 }
 
-export function IslandStage({ queue, onAction, onPop, external }: { queue: Alert[]; onAction(a: IslandAction): void; onPop(key: string): void; external?: boolean }) {
+export function IslandStage({ queue, onAction, onPop, external }: { queue: Alert[]; onAction(a: IslandAction): Promise<boolean>; onPop(key: string): void; external?: boolean }) {
   const cur = queue[0];
+  const popRef = useRef(onPop);
+  popRef.current = onPop;
+  const key = cur?.key;
+  const close = useCallback(() => { if (key) popRef.current(key); }, [key]);
   return (
     <div className="island-stage">
-      <AnimatePresence mode="wait">{cur && <IslandView key={cur.key} alert={cur} onAction={onAction} onClose={() => onPop(cur.key)} external={external} />}</AnimatePresence>
+      <AnimatePresence mode="wait">{cur && <IslandView key={cur.key} alert={cur} onAction={onAction} onClose={close} external={external} />}</AnimatePresence>
     </div>
   );
 }

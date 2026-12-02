@@ -8,6 +8,7 @@ import { APP_VERSION } from '../platform';
 import { I } from './icons';
 import { Avatar, KnotMark, Seg, SheetHead, Toggle, copyText, useApp } from './kit';
 import { InviteFlow, JoinFlow, SafetyGrid } from './Pairing';
+import { UpdatesSheet } from './Updates';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -24,7 +25,12 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 function Row({ icon, title, hint, right, onClick, danger }: { icon: ReactNode; title: string; hint?: ReactNode; right?: ReactNode; onClick?: () => void; danger?: boolean }) {
   return (
-    <div className={`setting ${onClick ? 'click' : ''}`} onClick={onClick}>
+    <div className={`setting ${onClick ? 'click' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => {
+      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        onClick();
+      }
+    } : undefined}>
       <div className="ico" style={danger ? { color: '#ff8a9a' } : undefined}>
         {icon}
       </div>
@@ -330,7 +336,7 @@ function DevicesSheet() {
 }
 
 export function Us() {
-  const { engine, sheet, toast, platform } = useApp();
+  const { engine, sheet, toast, platform, updates } = useApp();
   const me = engine.me!;
   const bond = engine.primary;
   const st = engine.settings;
@@ -506,7 +512,7 @@ export function Us() {
       </Group>
 
       <Group title="关于">
-        <Row icon={<I.knot />} title={`念念 ${APP_VERSION}`} hint="想起你，就捎一句" />
+        <Row icon={<I.download />} title="版本更新" hint={updates.newer?.files.length ? `有新版 ${updates.newer.version} · 当前 ${APP_VERSION}` : `当前 ${APP_VERSION} · 检查与下载`} onClick={() => sheet(<UpdatesSheet />)} />
         <Row icon={<I.globe />} title="服务器" hint={<span className="mono">{engine.session.server}</span>} />
         <Row
           icon={<I.download />}

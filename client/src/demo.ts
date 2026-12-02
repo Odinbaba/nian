@@ -121,12 +121,14 @@ export async function seedDemo(engine: Engine) {
 export function installDockDemo() {
   const mode = new URLSearchParams(location.search).get('dock') ?? 'idle';
   const cbs: Record<string, (v: any) => void> = {};
+  let cards: unknown[] = [];
+  const show = (card: { key: string } & Record<string, unknown>) => cbs.cards?.(cards = [...cards, card]);
   const now = Date.now();
   document.body.classList.add('dock-wallpaper');
   localStorage.removeItem('nian.dock.hint');
   window.nianDock = {
     ready: () => {
-      cbs.layout?.({ h: 'right', v: 'bottom', ox: innerWidth - 48, oy: innerHeight - 48, orb: true });
+      cbs.layout?.({ h: 'right', v: 'bottom', ox: innerWidth - 48, oy: innerHeight - 48, width: innerWidth, height: innerHeight, orb: true });
       cbs.state?.({
         me: { name: '阿念', avatar: '🐱', color: '#ff5d7a' },
         partner: { name: '小禾', avatar: '🐻', color: '#ffb547', status: '在开会', emoji: '💼', statusAt: now - 12 * 60e3, quiet: false },
@@ -148,24 +150,27 @@ export function installDockDemo() {
       });
       setTimeout(() => {
         if (mode === 'thought') {
-          cbs.alert?.({ key: 'd1', kind: 'thought', title: '小禾', body: '刚开完会，想你了', emoji: '🐻', effect: 'hearts', at: now });
-          setTimeout(() => cbs.alert?.({ key: 'd2', kind: 'thought', title: '小禾', body: '今天降温了，出门记得穿外套 🧣', emoji: '🐻', effect: 'glow', at: now }), 400);
+          show({ key: 'd1', kind: 'thought', title: '小禾', body: '刚开完会，想你了', emoji: '🐻', effect: 'hearts', at: now });
+          setTimeout(() => show({ key: 'd2', kind: 'thought', title: '小禾', body: '今天降温了，出门记得穿外套 🧣', emoji: '🐻', effect: 'glow', at: now }), 400);
         }
-        if (mode === 'reminder') cbs.alert?.({ key: 'd3', kind: 'reminder', title: '小禾 的嘱托', body: '起来走走，别久坐', emoji: '🏃', effect: 'bell', rid: 'x', occ: now, at: now });
-        if (mode === 'resonance') cbs.alert?.({ key: 'd4', kind: 'echo', title: '心有灵犀', body: '同一刻，你们念了彼此', emoji: '🪢', effect: 'resonance', at: now });
+        if (mode === 'reminder') show({ key: 'd3', kind: 'reminder', title: '小禾 的嘱托', body: '起来走走，别久坐', emoji: '🏃', effect: 'bell', rid: 'x', occ: now, at: now });
+        if (mode === 'resonance') show({ key: 'd4', kind: 'echo', title: '心有灵犀', body: '同一刻，你们念了彼此', emoji: '🪢', effect: 'resonance', at: now });
         if (mode === 'tip') cbs.absorb?.(undefined);
       }, 900);
     },
     onLayout: (cb) => void (cbs.layout = cb),
     onState: (cb) => void (cbs.state = cb),
-    onAlert: (cb) => void (cbs.alert = cb),
+    onCards: (cb) => void (cbs.cards = cb),
+    onHover: (cb) => {
+      addEventListener('mousemove', (e) => cb((e.target as HTMLElement)?.closest<HTMLElement>('[data-surface]')?.dataset.surface as 'orb' | 'panel' | 'card' ?? null));
+      document.addEventListener('mouseleave', () => cb(null));
+    },
     onAbsorb: (cb) => void (cbs.absorb = cb),
     onRetract: (cb) => void (cbs.retract = cb),
-    action: () => undefined,
+    action: async () => { cbs.cards?.(cards = cards.slice(1)); return true; },
     cmd: () => undefined,
-    hit: () => undefined,
-    drag: () => undefined,
-    idle: () => undefined,
+    regions: () => undefined,
+    gesture: () => undefined,
     menu: () => undefined,
   };
 }

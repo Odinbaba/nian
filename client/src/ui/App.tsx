@@ -14,6 +14,7 @@ import { Moments } from './Moments';
 import { Onboarding } from './Onboarding';
 import { Tied } from './Pairing';
 import { Reminders } from './Reminders';
+import { UpdateNotice, UpdatesSheet, useReleaseUpdates } from './Updates';
 import { Us } from './Us';
 
 /** Screenshot/preview builds keep every alert inside the window. */
@@ -85,6 +86,8 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
   const [unseen, setUnseen] = useState(0);
   const [unread, setUnread] = useState(0);
   const { toast, view: toasts } = useToasts();
+  const updates = useReleaseUpdates(platform);
+  const checkUpdates = updates.check;
   const sheetRef = useRef<ReactNode | null>(null);
   const tabRef = useRef(tab);
   sheetRef.current = sheetNode;
@@ -98,16 +101,22 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
   }, [engine]);
 
   const onAction = useCallback(
-    (x: IslandAction) => {
-      if ((x.action === 'ack' || x.action === 'snooze' || x.action === 'done') && x.rid && x.occ) {
-        void engine.reminderAction(x.rid, x.occ, x.action);
-        if (x.action === 'snooze') toast('10 分钟后再提醒你');
-      } else if (x.action === 'echo' && x.tid) {
-        void engine.echo(x.tid, x.text ?? '❤️');
-      } else if (x.action === 'open') {
-        setTab(x.rid ? 'remind' : 'home');
+    async (x: IslandAction) => {
+      try {
+        if (x.action === 'ack' || x.action === 'snooze' || x.action === 'done') {
+          if (!x.rid || !x.occ || !await engine.reminderAction(x.rid, x.occ, x.action)) throw new Error('Reminder unavailable');
+          if (x.action === 'snooze') toast('10 分钟后再提醒你');
+        } else if (x.action === 'echo') {
+          if (!x.tid || !await engine.echo(x.tid, x.text ?? '❤️')) throw new Error('Thought unavailable');
+        } else if (x.action === 'open') {
+          setTab(x.rid ? 'remind' : 'home');
+        }
+      } catch {
+        toast('没能保存这次操作，请重试。');
+        return false;
       }
       setQueue((q) => q.filter((a) => a.key !== x.key));
+      return true;
     },
     [engine], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -123,12 +132,16 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       if (engine.settings.sound) chime(a.kind === 'reminder' ? 'reminder' : 'thought');
       if (engine.settings.haptics) platform.haptic(a.kind === 'reminder' ? 'heavy' : 'medium');
       if (!DEMO && (await platform.external(a).catch(() => false))) return;
-      setQueue((q) => [...q.filter((x) => x.key !== a.key), a].slice(-8));
+      setQueue((q) => q.some(x => x.key === a.key) ? q : [...q.slice(0, 1), ...q.slice(1).slice(-6), a]);
     };
     engine.addEventListener('alert', h);
-    platform.onAction(onAction);
-    platform.onCommand((cmd) => {
+    const offAction = platform.onAction(onAction);
+    const offCommand = platform.onCommand((cmd) => {
       if (cmd.type === 'tab' && cmd.arg) setTab(cmd.arg);
+      if (cmd.type === 'updates') {
+        setSheet(<UpdatesSheet />);
+        void checkUpdates();
+      }
       if (cmd.type === 'mute') {
         const min = Number(cmd.arg ?? 60);
         void engine.updateSettings({ mutedUntil: min > 0 ? Date.now() + min * 60e3 : 0 });
@@ -136,12 +149,17 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       }
       if (cmd.type === 'quick' && engine.primary) {
         const p = cmd.arg === 'knot' ? KNOT_THOUGHT : PRESETS.find((x) => x.id === cmd.arg);
-        void engine.sendThought(engine.primary.id, p?.text, p?.effect, p?.id);
-        if (engine.settings.sound) chime('send');
-        if (cmd.from !== 'dock') {
-          toast(`已念给 ${engine.primary.profile.name}`);
-          void platform.external({ key: `sent:${Date.now()}`, kind: 'system', title: '已寄出', body: `${p?.text ?? '念了你一下'} → ${engine.primary.profile.name}`, emoji: p?.emoji ?? '🪢', effect: p?.effect ?? 'knot', at: Date.now() });
-        }
+        const bond = engine.primary;
+        void engine.sendThought(bond.id, p?.text, p?.effect, p?.id).then(() => {
+          if (engine.settings.sound) chime('send');
+          if (cmd.from !== 'dock') {
+            toast(engine.status === 'online' ? `已念给 ${bond.profile.name}` : '已存好，重新连上后寄出');
+            void platform.external({ key: `sent:${Date.now()}`, kind: 'system', title: engine.status === 'online' ? '已寄出' : '等待寄出', body: `${p?.text ?? '念了你一下'} → ${bond.profile.name}`, emoji: p?.emoji ?? '🪢', effect: p?.effect ?? 'knot', at: Date.now() }).catch(() => undefined);
+          }
+        }).catch(() => {
+          toast('没能保存这一念。请重试。');
+          if (cmd.from === 'dock') void platform.external({ key: `fail:${Date.now()}`, kind: 'system', title: '没能保存这一念', body: '请打开念念重试。', emoji: '🪢', effect: 'glow', at: Date.now() }).catch(() => undefined);
+        });
       }
       if (cmd.type === 'compose') {
         setTab('home');
@@ -153,8 +171,12 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
         else platform.minimize?.();
       }
     });
-    return () => engine.removeEventListener('alert', h);
-  }, [engine, platform, onAction]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      engine.removeEventListener('alert', h);
+      offAction?.();
+      offCommand?.();
+    };
+  }, [engine, platform, onAction, checkUpdates]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (onboarding || !engine.me) return;
@@ -217,7 +239,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       setSheet(<Tied bond={engine.primary} onDone={() => setSheet(null)} />);
   }, [engine]);
 
-  const ctx: Ctx = { engine, toast, sheet: setSheet, tab, setTab, platform };
+  const ctx: Ctx = { engine, toast, sheet: setSheet, tab, setTab, platform, updates };
 
   let body: ReactNode;
   if (engine.revoked) body = <Revoked engine={engine} />;
@@ -278,6 +300,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       {platform.kind === 'electron' && <div className="titlebar" />}
       {body}
       <IslandStage queue={queue} onAction={onAction} onPop={(k) => setQueue((q) => q.filter((a) => a.key !== k))} />
+      {!sheetNode && <UpdateNotice onOpen={() => setSheet(<UpdatesSheet />)} />}
       <SheetHost node={sheetNode} onClose={() => setSheet(null)} />
       {toasts}
     </AppCtx.Provider>

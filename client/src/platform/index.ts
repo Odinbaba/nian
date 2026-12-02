@@ -1,15 +1,16 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import type { NativeItem, PlatformHooks } from '../core/engine';
 import { unb64 } from '../core/bytes';
 import type { Alert } from '../core/types';
 import { webDataKey } from './web-key';
+import { MAX_METADATA, releaseSource, type ReleaseSource } from './releases';
 
 /** Builds may bake in a relay (`VITE_NIAN_SERVER`); otherwise the user enters one during setup. */
 export const DEFAULT_SERVER: string = import.meta.env.VITE_NIAN_SERVER || '';
 /** Same id as WatchService.PUSH_ID: a decrypted notification replaces the generic one. */
 const WATCH_PUSH_ID = 7002;
 
-export const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || '1.2.0';
+export const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || '0.0.0';
 
 export interface IslandAction {
   key: string;
@@ -45,16 +46,19 @@ export interface Command {
 interface DesktopBridge {
   dataKey(): Promise<string>;
   deviceName(): Promise<string>;
-  capabilities(): Promise<{ os: 'win32' | 'darwin' | 'linux'; dock: boolean; autostart: boolean; shortcut: boolean }>;
-  islandShow(a: Alert): void;
-  onIslandAction(cb: (a: IslandAction) => void): void;
-  onCommand(cb: (cmd: Command) => void): void;
+  capabilities(): Promise<{ os: 'win32' | 'darwin' | 'linux'; arch: string; portable: boolean; dock: boolean; autostart: boolean; shortcut: boolean; inAppUpdate: boolean }>;
+  islandShow(a: Alert): Promise<boolean>;
+  onIslandAction(cb: (a: IslandAction) => Promise<boolean>): () => void;
+  onCommand(cb: (cmd: Command) => void): () => void;
   notify(title: string, body: string): void;
   setBadge(n: number): void;
   getAutostart(): Promise<boolean>;
   setAutostart(v: boolean): Promise<void>;
-  isFocused(): Promise<boolean>;
   openExternal(url: string): void;
+  releaseSite(): Promise<unknown>;
+  releaseDownload(version: string): Promise<void>;
+  releaseInstall(version: string): Promise<void>;
+  onReleaseProgress(cb: (percent: number) => void): () => void;
   saveFile(name: string, dataUrl: string): Promise<boolean>;
   setIslandEnabled(v: boolean): void;
   version(): Promise<string>;
@@ -67,6 +71,7 @@ interface MobileNative {
   getKey(): Promise<{ key: string }>;
   deviceName(): Promise<{ name: string }>;
   setSecure(o: { on: boolean }): Promise<void>;
+  openHttps(o: { url: string }): Promise<void>;
 }
 
 interface AndroidNative extends MobileNative {
@@ -87,8 +92,8 @@ export interface Platform extends PlatformHooks {
   /** Show an alert outside the app window (desktop island / OS notification). Returns true if handled. */
   external(a: Alert): Promise<boolean>;
   haptic(kind: 'light' | 'medium' | 'heavy' | 'success'): void;
-  onAction(cb: (a: IslandAction) => void): void;
-  onCommand(cb: (cmd: Command) => void): void;
+  onAction(cb: (a: IslandAction) => Promise<boolean>): (() => void) | void;
+  onCommand(cb: (cmd: Command) => void): (() => void) | void;
   autostart?: { get(): Promise<boolean>; set(v: boolean): Promise<void> };
   setSecure?(on: boolean): Promise<void>;
   battery?: { optimized(): Promise<boolean>; open(): Promise<void> };
@@ -98,6 +103,8 @@ export interface Platform extends PlatformHooks {
   setIsland?(on: boolean): void;
   saveImage(name: string, dataUrl: string): Promise<void>;
   openExternal(url: string): void;
+  release: ReleaseSource;
+  onlineUpdate?: { download(version: string): Promise<void>; install(version: string): Promise<void>; onProgress(cb: (percent: number) => void): () => void };
   setBadge(n: number): void;
   minimize?(): void;
   dock?: { push(s: DockState): void; get(): Promise<boolean>; set(v: boolean): Promise<void> };
@@ -119,11 +126,7 @@ export async function createPlatform(): Promise<Platform> {
       deviceName: () => name,
       keyProtection: caps.os === 'darwin' ? 'macOS 钥匙串' : caps.os === 'linux' ? '桌面系统密码库' : 'Windows DPAPI',
       dataKey: async () => unb64(await d.dataKey(), 32),
-      external: async (a) => {
-        if (await d.isFocused()) return false;
-        d.islandShow(a);
-        return true;
-      },
+      external: (a) => d.islandShow(a),
       haptic: () => undefined,
       onAction: (cb) => d.onIslandAction(cb),
       onCommand: (cb) => d.onCommand(cb),
@@ -132,6 +135,9 @@ export async function createPlatform(): Promise<Platform> {
       setIsland: (v) => d.setIslandEnabled(v),
       saveImage: async (n, u) => void (await d.saveFile(n, u)),
       openExternal: (u) => d.openExternal(u),
+      release: releaseSource(caps.os === 'win32' ? (caps.portable ? 'portable' : 'windows') : caps.os === 'darwin' ? 'mac' :
+        caps.arch === 'arm64' ? 'linux-arm64' : caps.arch === 'x64' ? 'linux-x64' : 'linux-other', () => d.releaseSite()),
+      onlineUpdate: caps.inAppUpdate ? { download: (version) => d.releaseDownload(version), install: (version) => d.releaseInstall(version), onProgress: (cb) => d.onReleaseProgress(cb) } : undefined,
       setBadge: (n) => d.setBadge(n),
       dock: caps.dock ? { push: (s) => d.dockState(s), get: () => d.getDock(), set: (v) => d.setDock(v) } : undefined,
     };
@@ -151,7 +157,7 @@ export async function createPlatform(): Promise<Platform> {
       void StatusBar.setBackgroundColor({ color: '#08070c' }).catch(() => undefined);
       void StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
     }
-    const commandCbs: ((cmd: Command) => void)[] = [];
+    const commandCbs = new Set<(cmd: Command) => void>();
     if (android) void App.addListener('backButton', () => commandCbs.forEach((cb) => cb({ type: 'back' })));
     let foreground = true;
     void App.addListener('appStateChange', (s) => (foreground = s.isActive));
@@ -164,13 +170,13 @@ export async function createPlatform(): Promise<Platform> {
     if (android) await LocalNotifications.createChannel({ id: 'nian-alerts', name: '念念提醒', description: '嘱托与心意', importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FF5D7A' }).catch(() => undefined);
     const notificationStyle = android ? { channelId: 'nian-alerts', smallIcon: 'ic_stat_nian', iconColor: '#FF5D7A' } : {};
     const name = (await N.deviceName().catch(() => ({ name: android ? 'Android' : 'iOS' }))).name;
-    const actionCbs: ((a: IslandAction) => void)[] = [];
+    const actionCbs = new Set<(a: IslandAction) => Promise<boolean>>();
     const pendingActions: IslandAction[] = [];
     void LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
       const x = e.notification.extra ?? {};
       const action = e.actionId === 'tap' ? 'open' : (e.actionId as IslandAction['action']);
       const event: IslandAction = { key: x.key ?? '', action, rid: x.rid, occ: x.occ, tid: x.tid, text: action === 'echo' ? '❤️' : undefined };
-      if (actionCbs.length) actionCbs.forEach((cb) => cb(event));
+      if (actionCbs.size) actionCbs.forEach((cb) => void cb(event));
       else pendingActions.push(event);
     });
     const ensurePerm = async (prompt = false) => {
@@ -216,10 +222,14 @@ export async function createPlatform(): Promise<Platform> {
         else void Haptics.impact({ style: k === 'heavy' ? ImpactStyle.Heavy : k === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light }).catch(() => undefined);
       },
       onAction: (cb) => {
-        actionCbs.push(cb);
-        pendingActions.splice(0).forEach(cb);
+        actionCbs.add(cb);
+        pendingActions.splice(0).forEach((a) => void cb(a));
+        return () => { actionCbs.delete(cb); };
       },
-      onCommand: (cb) => void commandCbs.push(cb),
+      onCommand: (cb) => {
+        commandCbs.add(cb);
+        return () => { commandCbs.delete(cb); };
+      },
       minimize: android ? () => void App.minimizeApp() : undefined,
       setSecure: (on) => N.setSecure({ on }),
       battery: android ? { optimized: async () => (await N.batteryOptimized()).optimized, open: () => N.openBatterySettings() } : undefined,
@@ -228,7 +238,14 @@ export async function createPlatform(): Promise<Platform> {
         open: async () => void (await LocalNotifications.changeExactNotificationSetting()),
       } : undefined,
       saveImage: nativeShare,
-      openExternal: (u) => void window.open(u, '_blank'),
+      openExternal: (url) => void N.openHttps({ url }).catch(() => { window.open(url, '_blank', 'noopener'); }),
+      release: releaseSource(kind, async (url) => {
+        const result = await CapacitorHttp.get({ url, connectTimeout: 8000, readTimeout: 8000, disableRedirects: true, responseType: 'text', headers: { Accept: 'application/json' } });
+        if (result.status !== 200) throw new Error('Release metadata unavailable');
+        const text = typeof result.data === 'string' ? result.data : JSON.stringify(result.data);
+        if (text.length > MAX_METADATA) throw new Error('Release metadata too large');
+        return typeof result.data === 'string' ? JSON.parse(text) : result.data;
+      }),
       setBadge: () => undefined,
     };
   }
@@ -257,6 +274,7 @@ export async function createPlatform(): Promise<Platform> {
       a.click();
     },
     openExternal: (u) => void window.open(u, '_blank', 'noopener'),
+    release: releaseSource('web'),
     setBadge: () => undefined,
   };
 }

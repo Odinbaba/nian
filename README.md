@@ -97,7 +97,7 @@ sudo ./install.sh --domain nian.example.com --email you@example.com
 | macOS | 提供 Intel 与 Apple 芯片通用 DMG 的打包配置；正式分发须签名并公证 |
 | iOS / iPadOS 16+ | 提供 Xcode 工程；签名、上架和真机验收完成前不提供 IPA |
 
-是否已有可下载的版本，以 [Releases](../../releases) 为准。Windows 安装包没有代码签名，SmartScreen 可能提示未知发布者；请先对照 `SHA256SUMS.txt`。各平台安装、通知限制与可复现的验收步骤见 [平台说明](docs/platforms.md)。
+是否已有可下载的版本，以 [Releases](../../releases) 为准。旧版 Windows 安装包没有代码签名；新的正式 Windows 发布要求 Authenticode 签名。`SHA256SUMS.txt` 可以验证文件是否完整，不替代发布者签名。检查更新在「我们 → 版本更新」；各平台安装、更新方式、通知限制与验收步骤见 [平台说明](docs/platforms.md)。
 
 ## 开发
 
@@ -122,6 +122,7 @@ sudo ./install.sh --domain nian.example.com --email you@example.com
 ```bash
 export NIAN_KEYSTORE=/path/to/release.jks NIAN_KEYSTORE_PASSWORD=... NIAN_KEY_ALIAS=nian
 export VITE_NIAN_SERVER=https://nian.example.com   # 可选
+export VITE_NIAN_UPDATE_SITE=https://nian.example.com   # 可选；省略则查 GitHub，独立于中继地址
 scripts/release.sh
 ```
 

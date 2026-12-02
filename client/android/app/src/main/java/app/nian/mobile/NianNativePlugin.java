@@ -1,6 +1,7 @@
 package app.nian.mobile;
 
 import android.content.Context;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -88,5 +89,23 @@ public class NianNativePlugin extends Plugin {
         String b = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER;
         r.put("name", m.toLowerCase().startsWith(b.toLowerCase()) ? m : (b + " " + m).trim());
         call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openHttps(PluginCall call) {
+        String url = call.getString("url", "");
+        Uri uri = Uri.parse(url);
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
+            call.reject("invalid browser URL");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                getActivity().startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                call.resolve();
+            } catch (ActivityNotFoundException e) {
+                call.reject("no browser");
+            }
+        });
     }
 }

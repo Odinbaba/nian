@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import type { Engine } from '../core/engine';
 import type { Platform } from '../platform';
+import type { ReleaseUpdates } from './Updates';
 import { I } from './icons';
 
 export const spring = { type: 'spring' as const, stiffness: 420, damping: 34, mass: 0.9 };
@@ -16,6 +17,7 @@ export interface Ctx {
   tab: string;
   setTab(t: string): void;
   platform: Platform;
+  updates: ReleaseUpdates;
 }
 export const AppCtx = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppCtx);
@@ -45,9 +47,9 @@ export function Seg<T extends string>({ value, options, onChange, id }: { value:
   );
 }
 
-export function Toggle({ on, onChange }: { on: boolean; onChange(v: boolean): void }) {
+export function Toggle({ on, onChange, label }: { on: boolean; onChange(v: boolean): void; label?: string }) {
   return (
-    <button className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)} role="switch" aria-checked={on}>
+    <button className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)} role="switch" aria-checked={on} aria-label={label}>
       <motion.i animate={{ x: on ? 20 : 0 }} transition={spring} />
     </button>
   );

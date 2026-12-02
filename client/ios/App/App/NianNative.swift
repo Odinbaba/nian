@@ -15,7 +15,8 @@ final class NianNative: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deviceName", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setSecure", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "setSecure", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openHttps", returnType: CAPPluginReturnPromise)
     ]
 
     static let shieldPreference = "nian.hideInSwitcher"
@@ -76,5 +77,19 @@ final class NianNative: CAPPlugin, CAPBridgedPlugin {
     @objc func setSecure(_ call: CAPPluginCall) {
         UserDefaults.standard.set(call.getBool("on") ?? false, forKey: NianNative.shieldPreference)
         call.resolve()
+    }
+
+    @objc func openHttps(_ call: CAPPluginCall) {
+        guard let text = call.getString("url"), let url = URL(string: text),
+              url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else {
+            call.reject("invalid browser URL")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url) { opened in
+                if opened { call.resolve() }
+                else { call.reject("no browser") }
+            }
+        }
     }
 }

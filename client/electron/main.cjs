@@ -8,14 +8,17 @@
  * - Protects the local data key with the platform's OS key store.
  */
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } = require('electron');
-const { randomBytes } = require('node:crypto');
+const { createPublicKey, randomBytes, verify } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { DockQueue, hitSurface, validRegions } = require('./dock-model.cjs');
+const { createWindowsUpdater, verifyInstaller } = require('./windows-updates.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const ORIGIN = 'app://nian';
+const LATEST_PUBLIC_RELEASE = 'https://api.github.com/repos/Odinbaba/nian/releases/latest';
 const HIDDEN = process.argv.includes('--hidden');
 const ICON = path.join(__dirname, 'icons', 'icon.png');
 const TRAY = path.join(__dirname, 'icons', 'tray.png');
@@ -26,6 +29,13 @@ const ozone = app.commandLine.getSwitchValue('ozone-platform');
 const wayland = LINUX && (ozone === 'wayland' || (ozone !== 'x11' && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY)));
 const canDock = !wayland;
 const canAutostart = !LINUX || (app.isPackaged && !process.env.FLATPAK_ID && !process.env.SNAP);
+
+// Some AppImage launchers append --no-sandbox when user namespaces are unavailable.
+// Never open a vault or load a renderer in a packaged Linux client under that fallback.
+if (LINUX && app.isPackaged && app.commandLine.hasSwitch('no-sandbox')) {
+  dialog.showErrorBox('念念需要应用沙箱', '请在支持用户命名空间的桌面运行 AppImage，或使用系统软件安装器安装 Debian 包。念念没有打开本机资料。');
+  app.exit(1);
+}
 
 const DOCK_W = 400;
 const DOCK_H = 620;
@@ -46,14 +56,25 @@ let tray = null;
 let quitting = false;
 let popupsEnabled = true;
 let dockReady = false;
-let dockAlerting = false;
+let mainReady = false;
+let mainRequested = false;
 let dockState = null;
 let dockLayoutSent = null;
-let drag = null;
+let dockRegions = [];
+let pointerSurface = null;
+let acceptsPointer = false;
+let gesture = null;
 let snapTimer = null;
 let retractTimer = null;
+let cardTimer = null;
 let quickShortcut = false;
+let windowShortcut = false;
 let keyAccess;
+let windowsUpdater;
+let updateReady;
+let actionId = 0;
+const actions = new Map();
+const cards = new DockQueue();
 const dockPrefs = { enabled: true, x: null, y: null };
 
 const PRESETS = [
@@ -144,12 +165,13 @@ function createMain() {
     }, Number(process.env.NIAN_DELAY || 5000));
   }
   main.once('ready-to-show', () => {
-    if (!HIDDEN || wayland || (!tray && !canDock)) main.show();
+    mainReady = true;
+    if (!HIDDEN || mainRequested || !canTuck()) main.show();
     syncDock();
   });
   main.on('close', (e) => {
     if (!quitting) {
-      if (wayland || (!MAC && !tray && !canDock)) {
+      if (!canTuck()) {
         app.quit();
         return;
       }
@@ -158,7 +180,18 @@ function createMain() {
       if (dockPrefs.enabled) dock?.webContents.send('dock-absorb');
     }
   });
+  main.webContents.on('render-process-gone', () => {
+    for (const finish of actions.values()) finish(false);
+    if (!quitting) {
+      main.reload();
+      showMain();
+    }
+  });
   for (const ev of ['show', 'hide', 'minimize', 'restore']) main.on(ev, () => syncDock());
+}
+
+function canTuck() {
+  return !wayland && (!!tray || MAC || windowShortcut || (!!dock && dockPrefs.enabled));
 }
 
 function mainShown() {
@@ -166,10 +199,14 @@ function mainShown() {
 }
 
 function showMain(cmd) {
-  if (!main) return;
+  mainRequested = true;
+  if (!main || main.isDestroyed()) return;
   if (main.isMinimized()) main.restore();
-  main.show();
-  main.focus();
+  if (mainReady) {
+    main.show();
+    if (WIN) main.flashFrame(false);
+    main.focus();
+  }
   if (cmd) main.webContents.send('command', cmd);
 }
 
@@ -212,11 +249,13 @@ function dockGeometry(c, force) {
   const h = force?.h ?? (c.x > wa.x + wa.width / 2 ? 'right' : 'left');
   const v = force?.v ?? (c.y > wa.y + wa.height / 2 ? 'bottom' : 'top');
   const pad = EDGE + ORB / 2;
-  const wx = clamp(h === 'right' ? c.x + pad - DOCK_W : c.x - pad, wa.x, wa.x + wa.width - DOCK_W);
-  const wy = clamp(v === 'bottom' ? c.y + pad - DOCK_H : c.y - pad, wa.y, wa.y + wa.height - DOCK_H);
+  const width = Math.min(DOCK_W, wa.width);
+  const height = Math.min(DOCK_H, wa.height);
+  const wx = clamp(h === 'right' ? c.x + pad - width : c.x - pad, wa.x, wa.x + wa.width - width);
+  const wy = clamp(v === 'bottom' ? c.y + pad - height : c.y - pad, wa.y, wa.y + wa.height - height);
   return {
-    bounds: { x: Math.round(wx), y: Math.round(wy), width: DOCK_W, height: DOCK_H },
-    layout: { h, v, ox: Math.round(c.x - wx), oy: Math.round(c.y - wy), orb: dockPrefs.enabled },
+    bounds: { x: Math.round(wx), y: Math.round(wy), width, height },
+    layout: { h, v, ox: Math.round(c.x - wx), oy: Math.round(c.y - wy), width, height, orb: dockPrefs.enabled },
   };
 }
 
@@ -243,49 +282,92 @@ function createDock() {
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    focusable: false,
+    // Windows may drop the first button press on a non-activatable transparent HWND.
+    focusable: WIN,
+    acceptFirstMouse: true,
     hasShadow: false,
     alwaysOnTop: true,
     backgroundColor: '#00000000',
     title: '念念',
     webPreferences: prefs('dock-preload.cjs'),
   });
+  acceptsPointer = false;
+  pointerSurface = null;
   dock.setAlwaysOnTop(true, 'floating');
   dock.setVisibleOnAllWorkspaces(true);
-  ignoreDockMouse();
+  dock.setIgnoreMouseEvents(true);
   dock.loadURL(`${ORIGIN}/index.html#dock`);
-  if (LINUX) {
-    // X11 does not forward mouse moves through an ignored window.
-    const poll = setInterval(() => {
-      if (!dockReady || !dock.isVisible() || drag) return;
-      const at = screen.getCursorScreenPoint();
-      const bounds = dock.getContentBounds();
-      dock.webContents.send('dock-pointer', { x: at.x - bounds.x, y: at.y - bounds.y });
-    }, 60);
-    dock.once('closed', () => clearInterval(poll));
+  // Use the OS cursor in screen DIPs, not mouse events from a click-through renderer.
+  let poll;
+  dock.on('show', () => { poll ??= setInterval(trackPointer, 16); });
+  dock.on('hide', () => { clearInterval(poll); poll = undefined; });
+  dock.once('closed', () => {
+    clearInterval(poll);
+    clearInterval(snapTimer);
+    clearTimeout(retractTimer);
+    clearTimeout(cardTimer);
+    dock = null;
+    dockReady = false;
+    gesture = null;
+    cards.clear();
+    if (!quitting && !mainShown() && !canTuck()) showMain();
+  });
+  dock.webContents.on('render-process-gone', () => {
+    if (cards.first) notifyAlert(cards.first);
+    dock?.destroy();
+  });
+}
+
+function setPointerSurface(surface, capture = false) {
+  const active = !!surface || capture;
+  if (active !== acceptsPointer) {
+    acceptsPointer = active;
+    dock.setIgnoreMouseEvents(!active);
+  }
+  if (surface !== pointerSurface) {
+    pointerSurface = surface;
+    if (dockReady) dock.webContents.send('dock-hover', surface);
   }
 }
 
-function ignoreDockMouse() {
-  dock.setIgnoreMouseEvents(true, LINUX ? undefined : { forward: true });
+function trackPointer() {
+  if (!dockReady || !dock?.isVisible()) return;
+  const point = screen.getCursorScreenPoint();
+  if (gesture && Date.now() >= gesture.until) finishGesture();
+  if (gesture?.dragging && (point.x !== gesture.last?.x || point.y !== gesture.last?.y)) {
+    const { start, center, force } = gesture;
+    const target = orbCenter(center.x + point.x - start.x, center.y + point.y - start.y);
+    gesture.last = point;
+    Object.assign(dockPrefs, { x: target.x, y: target.y });
+    placeDock(target, force);
+  }
+  const surface = hitSurface(dockRegions, dock.getContentBounds(), point);
+  setPointerSurface(surface, !!gesture);
 }
 
 /** The companion shows while the main window is tucked away, or while it has something to say. */
 function syncDock() {
   if (!dock || !dockReady) return;
-  const want = (dockPrefs.enabled && !mainShown()) || dockAlerting;
+  const want = (dockPrefs.enabled && !mainShown()) || !!cards.first;
+  const wasRetracting = !!retractTimer;
   clearTimeout(retractTimer);
+  retractTimer = null;
   if (want) {
-    dock.setAlwaysOnTop(true, dockAlerting ? 'screen-saver' : 'floating');
+    dock.setAlwaysOnTop(true, cards.first ? 'screen-saver' : 'floating');
+    if (wasRetracting) dockLayoutSent = null;
     if (!dock.isVisible()) {
       dockLayoutSent = null;
       placeDock(orbCenter());
       dock.showInactive();
-    } else placeDock(orbCenter());
+    } else if (!gesture) placeDock(orbCenter());
+    trackPointer();
   } else if (dock.isVisible()) {
+    gesture = null;
+    dockRegions = [];
+    setPointerSurface(null);
     dock.webContents.send('dock-retract');
     retractTimer = setTimeout(() => {
-      ignoreDockMouse();
+      retractTimer = null;
       dock.hide();
     }, 300);
   }
@@ -300,7 +382,56 @@ function setDockEnabled(v) {
   refreshTray();
 }
 
-function snapDock() {
+function resetDock() {
+  gesture = null;
+  clearInterval(snapTimer);
+  Object.assign(dockPrefs, { x: null, y: null });
+  saveDockPrefs();
+  dockLayoutSent = null;
+  syncDock();
+}
+
+function notifyAlert(a) {
+  if (a.silent || !Notification.isSupported()) return false;
+  new Notification({ title: String(a.title), body: `${a.emoji} ${a.body}`, icon: ICON })
+    .on('click', () => showMain({ type: 'tab', arg: a.rid ? 'remind' : 'home' })).show();
+  return true;
+}
+
+function publishCards() {
+  clearTimeout(cardTimer);
+  if (dockReady) dock.webContents.send('dock-cards', cards.cards);
+  if (cards.deadline !== undefined) {
+    cardTimer = setTimeout(() => {
+      cards.expire();
+      publishCards();
+    }, Math.max(1, cards.deadline - Date.now()));
+  }
+  syncDock();
+}
+
+function performAction(action) {
+  if (!mainReady || !main || main.isDestroyed()) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const id = ++actionId;
+    const finish = ok => {
+      clearTimeout(timer);
+      actions.delete(id);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 5000);
+    actions.set(id, finish);
+    main.webContents.send('island-action', action, id);
+  });
+}
+
+function finishGesture() {
+  const last = gesture;
+  gesture = null;
+  if (last?.dragging) snapDock(last.force);
+}
+
+function snapDock(force) {
   // Settle against the nearest vertical edge with a short ease-out glide.
   const from = orbCenter();
   const { wa } = from;
@@ -312,7 +443,7 @@ function snapDock() {
     const k = Math.min(1, (Date.now() - t0) / 220);
     const e = 1 - Math.pow(1 - k, 3);
     const c = orbCenter(from.x + (target.x - from.x) * e, target.y);
-    placeDock(c, k < 1 ? drag?.force : undefined);
+    placeDock(c, k < 1 ? force : undefined);
     if (k >= 1) {
       clearInterval(snapTimer);
       Object.assign(dockPrefs, { x: target.x, y: target.y });
@@ -332,10 +463,14 @@ function refreshTray() {
       { label: '快速一念', submenu: PRESETS.map(([id, label]) => ({ label, click: () => main?.webContents.send('command', { type: 'quick', arg: id }) })) },
       { label: '新的嘱托', click: () => showMain({ type: 'tab', arg: 'remind' }) },
       { type: 'separator' },
-      ...(canDock ? [{ label: '桌面挂件', type: 'checkbox', checked: dockPrefs.enabled, click: (i) => setDockEnabled(i.checked) }] : []),
+      ...(canDock ? [
+        { label: '桌面挂件', type: 'checkbox', checked: dockPrefs.enabled, click: (i) => setDockEnabled(i.checked) },
+        { label: '重置挂件位置', click: resetDock },
+      ] : []),
       { label: '勿扰一小时', click: () => main?.webContents.send('command', { type: 'mute', arg: '60' }) },
       ...(canAutostart ? [{ label: '登录时启动', type: 'checkbox', checked: autostartEnabled(), click: (i) => setAutostart(i.checked).catch(() => undefined).finally(refreshTray) }] : []),
       { type: 'separator' },
+      { label: '检查更新', click: () => showMain({ type: 'updates' }) },
       { label: '退出', click: () => { quitting = true; app.quit(); } },
     ]),
   );
@@ -344,12 +479,14 @@ function refreshTray() {
 function buildTray() {
   try {
     const image = nativeImage.createFromPath(TRAY);
+    if (image.isEmpty()) throw new Error('Missing tray artwork');
     const trayImage = MAC ? image.resize({ width: 20, height: 20 }) : image;
     if (MAC) trayImage.setTemplateImage(true);
     tray = new Tray(trayImage);
     tray.setToolTip('念念');
     refreshTray();
     tray.on('click', () => showMain());
+    if (WIN) tray.on('double-click', () => showMain());
   } catch (err) {
     console.warn('Could not create the desktop tray:', err.message);
   }
@@ -422,15 +559,105 @@ async function readDataKey() {
   return key;
 }
 
+function distribution() {
+  const value = JSON.parse(fs.readFileSync(path.join(DIST, 'distribution.json'), 'utf8'));
+  const { origin, publisher = '', releaseKey = '' } = value;
+  if (typeof origin !== 'string' || (origin && (!origin.startsWith('https://') || new URL(origin).origin !== origin))) throw new Error('Invalid release origin');
+  return { origin, publisher: typeof publisher === 'string' ? publisher : '', releaseKey };
+}
+
+async function readRelease(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const res = await net.fetch(url, { redirect: 'error', credentials: 'omit', signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok || !res.body) throw new Error('Release metadata unavailable');
+    const reader = res.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      size += value.byteLength;
+      if (size > 192 * 1024) throw new Error('Release metadata too large');
+      chunks.push(value);
+    }
+  } finally {
+    controller.abort();
+    clearTimeout(timer);
+  }
+}
+
+function releaseSite() {
+  const { origin } = distribution();
+  if (!origin) throw new Error('No site channel');
+  return readRelease(`${origin}/download/release.json`);
+}
+
+async function configureUpdates() {
+  if (!WIN || !app.isPackaged) return;
+  try {
+    const config = distribution();
+    if (!config.publisher || process.env.PORTABLE_EXECUTABLE_FILE || !/^[a-f0-9]{64}$/.test(config.releaseKey)) return;
+    await verifyInstaller(process.execPath, app.getVersion(), config.publisher);
+    const { manifestProof } = await import('./release-manifest.mjs');
+    const trust = createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(config.releaseKey, 'hex').toString('base64url') } });
+    windowsUpdater = createWindowsUpdater(config, {
+      fetch: (url, options) => net.fetch(url, options),
+      current: app.getVersion(),
+      directory: path.join(app.getPath('userData'), 'updates'),
+      select: async (version) => {
+        const name = `Nian-Setup-${version}.exe`;
+        const doc = await (config.origin ? releaseSite() : readRelease(LATEST_PUBLIC_RELEASE));
+        const proof = manifestProof(doc, config.origin);
+        if (!proof.signature || !verify(null, proof.bytes, trust, Buffer.from(proof.signature, 'hex'))) throw new Error('Unverified release');
+        if (config.origin ? doc.version !== version : (doc.tag_name !== `v${version}` || doc.draft !== false || doc.prerelease !== false)) {
+          throw new Error('Not the current stable release');
+        }
+        const matches = config.origin ? [doc.files?.exe].filter(f => f?.name === name) :
+          Array.isArray(doc.assets) ? doc.assets.filter(f => f?.name === name && f.state === 'uploaded') : [];
+        if (matches.length !== 1) throw new Error('Installer metadata unavailable');
+        const [file] = matches;
+        return config.origin ? file : { size: file.size, sha256: /^sha256:/i.test(file.digest ?? '') ? file.digest.slice(7) : null };
+      },
+      open: async (file) => {
+        const problem = await shell.openPath(file);
+        if (problem) throw new Error('Cannot open verified installer');
+        app.quit();
+      },
+      onProgress: percent => main?.webContents.send('release-progress', percent),
+      confirm: async (version) => {
+        const { response } = await dialog.showMessageBox(main, {
+          type: 'question', title: '念念更新', message: `安装念念 ${version}？`,
+          detail: '念念会退出并打开安装程序。请先保存正在编辑的内容。',
+          buttons: ['取消', '安装'], defaultId: 0, cancelId: 0, noLink: true,
+        });
+        return response === 1;
+      },
+    });
+  } catch {
+    // Invalid distribution metadata never enables installation.
+  }
+}
+
 // ---------------------------------------------------------------- ipc
 
 function ipc() {
-  const fromMain = (e) => main && e.sender === main.webContents;
-  const fromDock = (e) => dock && e.sender === dock.webContents;
+  const from = (e, win) => win && !win.isDestroyed() && e.sender === win.webContents && e.senderFrame === e.sender.mainFrame;
+  const fromMain = (e) => from(e, main);
+  const fromDock = (e) => from(e, dock);
   ipcMain.handle('data-key', (e) => (fromMain(e) ? dataKey() : null));
   ipcMain.handle('device-name', () => `${os.hostname()} · ${WIN ? 'Windows' : MAC ? 'macOS' : 'Linux'}`);
-  ipcMain.handle('capabilities', () => ({ os: process.platform, dock: canDock, autostart: canAutostart, shortcut: quickShortcut }));
-  ipcMain.handle('is-focused', () => !!main && main.isVisible() && main.isFocused());
+  ipcMain.handle('capabilities', async () => {
+    await updateReady;
+    return {
+      os: process.platform, arch: process.arch, portable: WIN && !!process.env.PORTABLE_EXECUTABLE_FILE,
+      dock: !!dock, autostart: canAutostart, shortcut: quickShortcut, inAppUpdate: !!windowsUpdater,
+    };
+  });
+  ipcMain.handle('release-site', (e) => fromMain(e) ? releaseSite() : null);
+  ipcMain.handle('release-download', (e, version) => fromMain(e) && windowsUpdater ? windowsUpdater.download(version) : Promise.reject(new Error('Updates unavailable')));
+  ipcMain.handle('release-install', (e, version) => fromMain(e) && windowsUpdater ? windowsUpdater.install(version) : Promise.reject(new Error('Updates unavailable')));
   ipcMain.handle('autostart-get', autostartEnabled);
   ipcMain.handle('autostart-set', (e, v) => fromMain(e) && setAutostart(!!v));
   ipcMain.handle('dock-get', () => dockPrefs.enabled);
@@ -447,21 +674,30 @@ function ipc() {
   });
 
   // Alerts from the engine (main window) when it is not in front.
-  ipcMain.on('island-show', (e, a) => {
-    if (!fromMain(e) || !a) return;
-    if (!popupsEnabled || !dock || !dockReady) {
-      if (Notification.isSupported()) new Notification({ title: String(a.title), body: `${a.emoji} ${a.body}`, icon: ICON, silent: !!a.silent }).on('click', () => showMain()).show();
-      return;
-    }
-    dockAlerting = true;
-    syncDock();
-    dock.webContents.send('dock-alert', a);
-    if (!mainShown()) main.flashFrame(true);
+  ipcMain.handle('island-show', (e, a) => {
+    if (!fromMain(e) || !a || a.silent || typeof a.key !== 'string') return false;
+    if (mainShown() && main.isFocused()) return false;
+    if (!popupsEnabled || !dock || !dockReady) return notifyAlert(a);
+    cards.expire();
+    if (cards.push(a)) publishCards();
+    if (WIN && mainShown()) main.flashFrame(true);
+    return true;
   });
-  ipcMain.on('island-action', (e, a) => {
-    if (!fromDock(e)) return;
-    main?.webContents.send('island-action', a);
-    if (a?.action === 'open') showMain();
+  ipcMain.on('island-result', (e, id, ok) => {
+    if (fromMain(e)) actions.get(id)?.(ok === true);
+  });
+  ipcMain.handle('dock-action', async (e, key, action, text) => {
+    const a = cards.first;
+    if (!fromDock(e) || !a || key !== a.key) return false;
+    if (action === 'open') showMain({ type: 'tab', arg: a.rid ? 'remind' : 'home' });
+    else if (action === 'echo' && a.kind === 'thought' && a.tid && ['❤️', '抱住', '我也想你'].includes(text)) {
+      if (!await performAction({ key, action, text, tid: a.tid })) return false;
+    } else if (['ack', 'snooze', 'done'].includes(action) && a.kind === 'reminder' && a.rid && a.occ) {
+      if (!await performAction({ key, action, rid: a.rid, occ: a.occ })) return false;
+    } else if (action !== 'dismiss') return false;
+    cards.remove(key);
+    publishCards();
+    return true;
   });
 
   ipcMain.on('dock-ready', (e) => {
@@ -469,7 +705,7 @@ function ipc() {
     dockReady = true;
     dockLayoutSent = null;
     if (dockState) dock.webContents.send('dock-state', dockState);
-    syncDock();
+    publishCards();
   });
   ipcMain.on('dock-state', (e, s) => {
     if (!fromMain(e) || !s || typeof s !== 'object') return;
@@ -477,32 +713,21 @@ function ipc() {
     if (dockReady) dock.webContents.send('dock-state', s);
     tray?.setToolTip(s.unread ? `念念 · ${s.unread} 条新的念` : '念念');
   });
-  ipcMain.on('dock-idle', (e) => {
-    if (!fromDock(e)) return;
-    dockAlerting = false;
-    syncDock();
+  ipcMain.on('dock-regions', (e, regions) => {
+    if (!fromDock(e) || !dockReady || retractTimer) return;
+    dockRegions = validRegions(regions);
+    trackPointer();
   });
-  ipcMain.on('dock-hit', (e, on) => {
-    if (!fromDock(e)) return;
-    if (on) dock.setIgnoreMouseEvents(false);
-    else if (!drag) ignoreDockMouse();
-  });
-  ipcMain.on('dock-drag', (e, phase, x, y) => {
-    if (!fromDock(e) || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (phase === 'start') {
+  ipcMain.on('dock-gesture', (e, phase) => {
+    if (!fromDock(e) || !dock.isVisible()) return;
+    if (phase === 'press' && pointerSurface === 'orb') {
       clearInterval(snapTimer);
-      const c = orbCenter();
-      const g = dockGeometry(c);
-      drag = { sx: x, sy: y, cx: c.x, cy: c.y, force: { h: g.layout.h, v: g.layout.v } };
-    } else if (drag && phase === 'move') {
-      const c = orbCenter(drag.cx + x - drag.sx, drag.cy + y - drag.sy);
-      dockPrefs.x = c.x;
-      dockPrefs.y = c.y;
-      placeDock(c, drag.force);
-    } else if (drag && phase === 'end') {
-      snapDock();
-      drag = null;
-    }
+      const center = orbCenter();
+      const { h, v } = dockGeometry(center).layout;
+      gesture = { start: screen.getCursorScreenPoint(), center, force: { h, v }, until: Date.now() + 15_000 };
+    } else if (gesture && phase === 'move') gesture.dragging = true;
+    else if (phase === 'end') finishGesture();
+    trackPointer();
   });
   ipcMain.on('dock-cmd', (e, c) => {
     if (!fromDock(e) || !c || typeof c.type !== 'string') return;
@@ -519,14 +744,22 @@ function ipc() {
       { label: '写一句…', click: () => showMain({ type: 'compose' }) },
       { label: '勿扰一小时', click: () => main?.webContents.send('command', { type: 'mute', arg: '60' }) },
       { type: 'separator' },
+      { label: '重置挂件位置', click: resetDock },
       { label: '收起挂件', click: () => setDockEnabled(false) },
       { label: '退出念念', click: () => { quitting = true; app.quit(); } },
     ]).popup({ window: dock });
   });
 
   ipcMain.on('notify', (e, t, b) => fromMain(e) && new Notification({ title: String(t), body: String(b), icon: ICON }).show());
-  ipcMain.on('open-external', (_e, url) => /^https:\/\//.test(url) && shell.openExternal(url));
-  ipcMain.on('set-island', (e, v) => fromMain(e) && (popupsEnabled = !!v));
+  ipcMain.on('open-external', (e, url) => fromMain(e) && typeof url === 'string' && /^https:\/\//.test(url) && shell.openExternal(url).catch(() => undefined));
+  ipcMain.on('set-island', (e, v) => {
+    if (!fromMain(e)) return;
+    popupsEnabled = !!v;
+    if (!popupsEnabled) {
+      cards.clear();
+      publishCards();
+    }
+  });
   ipcMain.on('badge', (e, n) => {
     if (!fromMain(e)) return;
     const count = Math.max(0, Number(n) || 0);
@@ -545,10 +778,11 @@ app.whenReady().then(() => {
   loadDockPrefs();
   serve();
   harden();
+  updateReady = configureUpdates();
   ipc();
   if (!wayland) {
     quickShortcut = globalShortcut.register('CommandOrControl+Alt+N', () => main?.webContents.send('command', { type: 'quick', arg: 'knot' }));
-    globalShortcut.register('CommandOrControl+Alt+M', () => (main?.isVisible() && main.isFocused() ? main.hide() : showMain()));
+    windowShortcut = globalShortcut.register('CommandOrControl+Alt+M', () => (main?.isVisible() && main.isFocused() ? main.hide() : showMain()));
   }
   if (MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   createMain();
@@ -556,70 +790,8 @@ app.whenReady().then(() => {
   buildTray();
   screen.on('display-metrics-changed', () => dock?.isVisible() && placeDock(orbCenter()));
   screen.on('display-removed', () => dock?.isVisible() && placeDock(orbCenter()));
-  if (!app.isPackaged && dock && process.env.NIAN_SELFTEST) selftest(process.env.NIAN_SELFTEST);
   if (!app.isPackaged && process.env.NIAN_SMOKE_DIR && process.env.NIAN_SMOKE_RELAY) {
     require('../scripts/desktop-smoke.cjs')(main.webContents, process.env.NIAN_SMOKE_RELAY, process.env.NIAN_SMOKE_MODE)
       .then(() => app.exit(0), (e) => { console.error(e.message); app.exit(1); });
   }
 });
-
-/** Development-only: drive the corner companion through its states and capture each one. */
-async function selftest(dir) {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const shot = async (name) => {
-    const img = await dock.webContents.capturePage();
-    fs.writeFileSync(path.join(dir, `${name}.png`), img.toPNG());
-    console.log(`[selftest] ${name}: visible=${dock.isVisible()} bounds=${JSON.stringify(dock.getBounds())} layout=${dockLayoutSent}`);
-  };
-  const ipcLog = (ch) => ipcMain.on(ch, (_e, ...a) => console.log(`[selftest] ipc ${ch} ${JSON.stringify(a)}`));
-  ['dock-hit', 'dock-cmd', 'dock-idle', 'dock-drag'].forEach(ipcLog);
-  await wait(5000);
-  console.log(`[selftest] start: mainShown=${mainShown()} dockVisible=${dock.isVisible()}`);
-  main.close(); // tucks into the corner
-  await wait(1500);
-  await shot('1-tucked');
-  const l = JSON.parse(dockLayoutSent);
-  const move = (x, y) => dock.webContents.sendInputEvent({ type: 'mouseMove', x, y });
-  move(20, 20);
-  await wait(200);
-  move(l.ox, l.oy);
-  await wait(300);
-  dock.webContents.sendInputEvent({ type: 'mouseDown', x: l.ox, y: l.oy, button: 'left', clickCount: 1 });
-  await wait(80);
-  dock.webContents.sendInputEvent({ type: 'mouseUp', x: l.ox, y: l.oy, button: 'left', clickCount: 1 });
-  await wait(900);
-  await shot('2-panel');
-  move(20, 20);
-  await wait(2200);
-  await shot('3-panel-closed');
-  dockAlerting = true;
-  syncDock();
-  dock.webContents.send('dock-alert', { key: 'st1', kind: 'thought', title: '小禾', body: '自检：从结里浮出来的一念', emoji: '🐻', effect: 'hearts', at: Date.now() });
-  await wait(1400);
-  await shot('4-alert');
-  // Simulated drag to the top-left quadrant, then release: it should glide to the left edge and flip orientation.
-  const wa = screen.getPrimaryDisplay().workArea;
-  const c = orbCenter();
-  drag = { sx: 0, sy: 0, cx: c.x, cy: c.y, force: JSON.parse(dockLayoutSent) };
-  const tx = wa.x + wa.width * 0.3 - c.x;
-  const ty = wa.y + wa.height * 0.3 - c.y;
-  for (let i = 1; i <= 10; i++) {
-    const p = orbCenter(c.x + (tx * i) / 10, c.y + (ty * i) / 10);
-    Object.assign(dockPrefs, { x: p.x, y: p.y });
-    placeDock(p, drag.force);
-    await wait(16);
-  }
-  snapDock();
-  drag = null;
-  await wait(600);
-  await shot('5-dragged');
-  console.log(`[selftest] prefs=${JSON.stringify(dockPrefs)}`);
-  showMain();
-  await wait(800);
-  console.log(`[selftest] after showMain: mainShown=${mainShown()} dockVisible=${dock.isVisible()} alerting=${dockAlerting}`);
-  // restore default position for the next run
-  Object.assign(dockPrefs, { x: null, y: null });
-  saveDockPrefs();
-  quitting = true;
-  app.quit();
-}

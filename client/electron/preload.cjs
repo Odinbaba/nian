@@ -1,19 +1,48 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
+let actionListener;
+
 contextBridge.exposeInMainWorld('nianDesktop', {
   dataKey: () => ipcRenderer.invoke('data-key'),
   deviceName: () => ipcRenderer.invoke('device-name'),
   capabilities: () => ipcRenderer.invoke('capabilities'),
-  islandShow: (a) => ipcRenderer.send('island-show', JSON.parse(JSON.stringify(a))),
-  onIslandAction: (cb) => ipcRenderer.on('island-action', (_e, a) => cb(a)),
-  onCommand: (cb) => ipcRenderer.on('command', (_e, c) => cb(c)),
+  islandShow: (a) => ipcRenderer.invoke('island-show', JSON.parse(JSON.stringify(a))),
+  onIslandAction: (cb) => {
+    if (actionListener) ipcRenderer.removeListener('island-action', actionListener);
+    const listener = (_e, a, id) => {
+      Promise.resolve().then(() => cb(a)).then(
+        ok => ipcRenderer.send('island-result', id, ok === true),
+        () => ipcRenderer.send('island-result', id, false),
+      );
+    };
+    actionListener = listener;
+    ipcRenderer.on('island-action', listener);
+    return () => {
+      if (actionListener === listener) {
+        ipcRenderer.removeListener('island-action', listener);
+        actionListener = undefined;
+      }
+    };
+  },
+  onCommand: (cb) => {
+    const listener = (_e, c) => cb(c);
+    ipcRenderer.on('command', listener);
+    return () => ipcRenderer.removeListener('command', listener);
+  },
   notify: (t, b) => ipcRenderer.send('notify', t, b),
   setBadge: (n) => ipcRenderer.send('badge', n),
   getAutostart: () => ipcRenderer.invoke('autostart-get'),
   setAutostart: (v) => ipcRenderer.invoke('autostart-set', v),
-  isFocused: () => ipcRenderer.invoke('is-focused'),
   openExternal: (u) => ipcRenderer.send('open-external', u),
+  releaseSite: () => ipcRenderer.invoke('release-site'),
+  releaseDownload: (version) => ipcRenderer.invoke('release-download', version),
+  releaseInstall: (version) => ipcRenderer.invoke('release-install', version),
+  onReleaseProgress: (cb) => {
+    const listener = (_e, percent) => cb(percent);
+    ipcRenderer.on('release-progress', listener);
+    return () => ipcRenderer.removeListener('release-progress', listener);
+  },
   saveFile: (n, d) => ipcRenderer.invoke('save-file', n, d),
   setIslandEnabled: (v) => ipcRenderer.send('set-island', v),
   version: () => ipcRenderer.invoke('version'),

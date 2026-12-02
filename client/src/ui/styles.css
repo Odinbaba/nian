@@ -1293,6 +1293,7 @@ html:has(body.dock-body) {
 }
 .dock-stack .dock-card {
   position: relative;
+  width: 100%;
 }
 .dock-ghost {
   position: absolute;
@@ -1412,6 +1413,72 @@ html:has(body.dock-body) {
 .dock-panel {
   z-index: 22;
   padding: 16px;
+  max-width: calc(100vw - 36px);
+  max-height: calc(100vh - 85px);
+  overflow-y: auto;
+}
+.dock-action-error {
+  position: relative;
+  margin: 0 14px 12px;
+  color: #ffb8bd;
+  font-size: 12px;
+}
+
+.update-notice {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--safe-bottom) + 74px);
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--bg-2);
+  box-shadow: 0 12px 34px -12px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(20px);
+}
+.update-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+}
+.update-notice .icon-btn {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.update-sheet {
+  display: grid;
+  gap: 12px;
+}
+.update-status {
+  padding: 14px 16px;
+}
+.update-status h3 {
+  margin: 6px 0 8px;
+}
+.update-file,
+.update-setting {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.update-file {
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+.update-setting {
+  padding: 8px 4px;
+}
+@media (min-width: 900px) {
+  .update-notice { bottom: 18px; }
 }
 .dp-head {
   position: relative;

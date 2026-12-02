@@ -208,6 +208,26 @@ describe.skipIf(!BIN && !process.env.NIAN_SERVER_URL)('e2e', () => {
     const own = await alice2.put('reminder', null, { title: '喝水', emoji: '💧', targets: [alice.me!.pid], schedule: { type: 'daily', times: ['11:00'] }, pre: [] });
     await until(() => alice.recs.has(own.id));
 
+    // Shared time capsule, anniversary and wish list use the encrypted record stream.
+    const openAt = Date.now() + 86_400_000;
+    const capsule = await alice.put('capsule', bondA.id, { text: '明天打开', openAt });
+    const anniversary = await alice.put('anniv', bondA.id, { title: '下次见面', date: '2027-01-20', emoji: '📅', yearly: false, kind: 'custom' });
+    const wish = await alice.put('wish', bondA.id, { text: '一起去海边', emoji: '🌊', done: false });
+    await until(() => [capsule, anniversary, wish].every(r => bob.recs.has(r.id)));
+    expect(bob.list('capsule', bondA.id).find(r => r.id === capsule.id)?.data.openAt).toBe(openAt);
+    await alice.put('wish', bondA.id, { ...wish.data, done: true }, wish.id);
+    await until(() => bob.list('wish', bondA.id).find(r => r.id === wish.id)?.data.done === true);
+
+    // A disconnected recipient sees a queued message after reconnect, once rather than twice.
+    bob.stop();
+    const queued = await alice.sendThought(bondA.id, '回来后再看', 'glow');
+    await until(() => alice.pendingCount === 0);
+    expect(bob.recs.has(queued.id)).toBe(false);
+    const back = nextAlert(bob, (a) => a.tid === queued.id);
+    bob.start();
+    expect((await back).body).toBe('回来后再看');
+    expect(bob.list('thought', bondA.id).filter(r => r.id === queued.id)).toHaveLength(1);
+
     // --- revoke alice2 from alice
     await alice.revokeDevice(alice2.me!.did);
     await until(() => alice2.revoked, 20000);

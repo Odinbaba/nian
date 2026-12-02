@@ -1,5 +1,5 @@
-import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useAnimationControls, useIsPresent } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { relTime, describeMoment } from '../core/schedule';
 import type { Alert } from '../core/types';
 import type { Command, DockState, IslandAction } from '../platform';
@@ -19,22 +19,26 @@ interface Layout {
   v: 'top' | 'bottom';
   ox: number;
   oy: number;
+  width: number;
+  height: number;
   orb: boolean;
 }
+
+type Surface = 'orb' | 'card' | 'panel';
+type HitRegion = { surface: Surface; x: number; y: number; w: number; h: number };
 
 interface DockBridge {
   ready(): void;
   onLayout(cb: (l: Layout) => void): void;
   onState(cb: (s: DockState) => void): void;
-  onAlert(cb: (a: Alert) => void): void;
+  onCards(cb: (queue: Alert[]) => void): void;
   onAbsorb(cb: () => void): void;
   onRetract(cb: () => void): void;
-  onPointer?(cb: (point: { x: number; y: number }) => void): () => void;
-  action(a: IslandAction): void;
+  onHover(cb: (surface: Surface | null) => void): void;
+  action(key: string, action: IslandAction['action'], text?: string): Promise<boolean>;
   cmd(c: Command): void;
-  hit(on: boolean): void;
-  drag(phase: 'start' | 'move' | 'end', x: number, y: number): void;
-  idle(): void;
+  regions(regions: HitRegion[]): void;
+  gesture(phase: 'press' | 'move' | 'end'): void;
   menu(): void;
 }
 
@@ -54,9 +58,9 @@ const EMPTY: DockState = { together: '在一起', streak: 0, resonance: 0, onlin
 
 function anchor(l: Layout, extra = 0): React.CSSProperties {
   const s: React.CSSProperties = { position: 'absolute' };
-  if (l.h === 'right') s.right = innerWidth - l.ox - ORB / 2;
-  else s.left = l.ox - ORB / 2;
-  if (l.v === 'bottom') s.bottom = innerHeight - l.oy + ORB / 2 + GAP + extra;
+  const edge = l.h === 'right' ? l.width - l.ox : l.ox;
+  s[l.h === 'right' ? 'right' : 'left'] = Math.max(0, Math.min(edge - ORB / 2, l.width - Math.min(340, l.width - 36)));
+  if (l.v === 'bottom') s.bottom = l.height - l.oy + ORB / 2 + GAP + extra;
   else s.top = l.oy + ORB / 2 + GAP + extra;
   return s;
 }
@@ -65,36 +69,50 @@ const origin = (l: Layout) => `${l.v === 'bottom' ? 'bottom' : 'top'} ${l.h === 
 
 // ---------------------------------------------------------------- card
 
-function DockCard({ a, l, more, onDone, paused, setPaused }: { a: Alert; l: Layout; more: number; onDone(): void; paused: boolean; setPaused(v: boolean): void }) {
+function DockCard({ a, l, more, paused }: { a: Alert; l: Layout; more: number; paused: boolean }) {
   const persistent = a.kind === 'reminder';
   const dur = a.kind === 'thought' ? 9 : 6.5;
   const dir = l.v === 'bottom' ? -1 : 1;
+  const present = useIsPresent();
+  const busy = useRef(false);
+  const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (persistent || paused) return;
-    const t = setTimeout(onDone, dur * 1000);
+    if (!present || persistent || paused || working || failed) return;
+    const t = setTimeout(() => void bridge()?.action(a.key, 'dismiss').catch(() => undefined), dur * 1000);
     return () => clearTimeout(t);
-  }, [persistent, paused, dur, onDone]);
+  }, [a.key, present, persistent, paused, working, failed, dur]);
 
-  const act = (action: IslandAction['action'], text?: string) => {
-    bridge()?.action({ key: a.key, action, text, rid: a.rid, occ: a.occ, tid: a.tid });
-    onDone();
+  const act = async (action: IslandAction['action'], text?: string) => {
+    if (!present || (busy.current && action !== 'dismiss')) return;
+    const b = bridge();
+    if (!b) return;
+    busy.current = true;
+    setWorking(true);
+    setFailed(false);
+    try {
+      if (!await b.action(a.key, action, text)) setFailed(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      busy.current = false;
+      setWorking(false);
+    }
   };
 
   return (
     <motion.div
-      data-hit
+      data-surface={present ? 'card' : undefined}
       className="dock-card"
       style={{ transformOrigin: origin(l), zIndex: 10 }}
       initial={{ opacity: 0, scale: 0.2, y: -dir * 30, borderRadius: 30, filter: 'blur(8px)' }}
       animate={{ opacity: 1, scale: 1, y: 0, borderRadius: 24, filter: 'blur(0px)' }}
       exit={{ opacity: 0, scale: 0.6, y: -dir * 24, filter: 'blur(6px)', transition: { duration: 0.28, ease: [0.4, 0, 0.2, 1] } }}
       transition={{ ...spring, stiffness: 320, damping: 26 }}
-      onHoverStart={() => setPaused(true)}
-      onHoverEnd={() => setPaused(false)}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button')) return;
-        act('open');
+        void act('open');
       }}
     >
       <div className="glow" />
@@ -110,15 +128,15 @@ function DockCard({ a, l, more, onDone, paused, setPaused }: { a: Alert; l: Layo
           </small>
           <b>{a.body}</b>
         </div>
-        <button className="x" aria-label="关闭" onClick={() => act('dismiss')}>
+        <button className="x" aria-label="关闭" onClick={() => void act('dismiss')}>
           ✕
         </button>
       </div>
       {a.kind === 'reminder' && (
         <div className="acts">
-          <button onClick={() => act('snooze')}>稍后</button>
-          <button onClick={() => act('done')}>完成了</button>
-          <button className="go" onClick={() => act('ack')}>
+          <button disabled={working} onClick={() => void act('snooze')}>稍后</button>
+          <button disabled={working} onClick={() => void act('done')}>完成了</button>
+          <button disabled={working} className="go" onClick={() => void act('ack')}>
             知道啦
           </button>
         </div>
@@ -126,24 +144,26 @@ function DockCard({ a, l, more, onDone, paused, setPaused }: { a: Alert; l: Layo
       {a.kind === 'thought' && (
         <div className="acts">
           {['❤️', '抱住', '我也想你'].map((t, k) => (
-            <button key={t} className={k === 2 ? 'go' : ''} onClick={() => act('echo', t)}>
+            <button key={t} disabled={working} className={k === 2 ? 'go' : ''} onClick={() => void act('echo', t)}>
               {t}
             </button>
           ))}
         </div>
       )}
-      {!persistent && <motion.i key={String(paused)} className="bar" initial={{ scaleX: 1 }} animate={{ scaleX: paused ? 1 : 0 }} transition={{ duration: paused ? 0.2 : dur, ease: 'linear' }} />}
+      {failed && <p className="dock-action-error" role="status">没能保存这次操作。可重试，或打开念念继续。</p>}
+      {!persistent && !failed && <motion.i key={String(paused || working)} className="bar" initial={{ scaleX: 1 }} animate={{ scaleX: paused || working ? 1 : 0 }} transition={{ duration: paused || working ? 0.2 : dur, ease: 'linear' }} />}
     </motion.div>
   );
 }
 
 // ---------------------------------------------------------------- panel
 
-function Panel({ st, l, onCmd, onHover }: { st: DockState; l: Layout; onCmd(c: Command, at?: DOMRect): void; onHover(v: boolean): void }) {
+function Panel({ st, l, onCmd }: { st: DockState; l: Layout; onCmd(c: Command, at?: DOMRect): void }) {
   const now = Date.now();
   const p = st.partner;
   const muted = st.mutedUntil > now;
   const [sent, setSent] = useState<string | null>(null);
+  const present = useIsPresent();
   useEffect(() => {
     if (!sent) return;
     const t = setTimeout(() => setSent(null), 1600);
@@ -152,15 +172,13 @@ function Panel({ st, l, onCmd, onHover }: { st: DockState; l: Layout; onCmd(c: C
 
   return (
     <motion.div
-      data-hit
+      data-surface={present ? 'panel' : undefined}
       className="dock-panel"
       style={{ ...anchor(l), transformOrigin: origin(l) }}
       initial={{ opacity: 0, scale: 0.4, filter: 'blur(10px)' }}
       animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
       exit={{ opacity: 0, scale: 0.5, filter: 'blur(8px)', transition: { duration: 0.22 } }}
       transition={{ ...spring, stiffness: 340, damping: 28 }}
-      onHoverStart={() => onHover(true)}
-      onHoverEnd={() => onHover(false)}
     >
       <div className="glow" />
       {p ? (
@@ -250,7 +268,7 @@ function Panel({ st, l, onCmd, onHover }: { st: DockState; l: Layout; onCmd(c: C
 
 // ---------------------------------------------------------------- orb
 
-function Orb({ st, l, visible, pulse, onClick, onFire, onHover }: { st: DockState | null; l: Layout; visible: boolean; pulse: number; onClick(): void; onFire(): void; onHover(v: boolean): void }) {
+function Orb({ st, l, visible, pulse, onClick, onFire }: { st: DockState | null; l: Layout; visible: boolean; pulse: number; onClick(): void; onFire(): void }) {
   const [p, setP] = useState(0);
   const press = useRef<{ x: number; y: number; t: number; drag: boolean; fired: boolean } | null>(null);
   const raf = useRef(0);
@@ -259,7 +277,7 @@ function Orb({ st, l, visible, pulse, onClick, onFire, onHover }: { st: DockStat
 
   const tick = () => {
     const s = press.current;
-    if (!s || s.drag) return;
+    if (!s || s.drag || !st?.partner) return;
     const k = Math.min(1, (performance.now() - s.t - 120) / HOLD_MS);
     setP(Math.max(0, k));
     if (k >= 1) {
@@ -271,14 +289,14 @@ function Orb({ st, l, visible, pulse, onClick, onFire, onHover }: { st: DockStat
     raf.current = requestAnimationFrame(tick);
   };
 
-  const end = (e: React.PointerEvent) => {
+  const end = (click: boolean) => {
     const s = press.current;
     press.current = null;
     cancelAnimationFrame(raf.current);
     setP(0);
     if (!s) return;
-    if (s.drag) bridge()?.drag('end', e.screenX, e.screenY);
-    else if (!s.fired && performance.now() - s.t < 260) onClick();
+    bridge()?.gesture('end');
+    if (click && !s.drag && !s.fired) onClick();
   };
 
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
@@ -290,7 +308,7 @@ function Orb({ st, l, visible, pulse, onClick, onFire, onHover }: { st: DockStat
   const unread = st?.unread ?? 0;
   return (
     <motion.div
-      data-hit
+      data-surface={visible ? 'orb' : undefined}
       className="orb"
       style={{ left: l.ox - ORB / 2, top: l.oy - ORB / 2 }}
       initial={{ scale: 0, opacity: 0 }}
@@ -298,7 +316,8 @@ function Orb({ st, l, visible, pulse, onClick, onFire, onHover }: { st: DockStat
       transition={visible ? { ...spring, stiffness: 380, damping: 18 } : { duration: 0.24 }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bridge()?.gesture('press');
         press.current = { x: e.screenX, y: e.screenY, t: performance.now(), drag: false, fired: false };
         raf.current = requestAnimationFrame(tick);
       }}
@@ -309,18 +328,16 @@ function Orb({ st, l, visible, pulse, onClick, onFire, onHover }: { st: DockStat
           s.drag = true;
           cancelAnimationFrame(raf.current);
           setP(0);
-          bridge()?.drag('start', s.x, s.y);
+          bridge()?.gesture('move');
         }
-        if (s.drag) bridge()?.drag('move', e.screenX, e.screenY);
       }}
-      onPointerUp={end}
-      onPointerCancel={end}
+      onPointerUp={() => end(true)}
+      onPointerCancel={() => end(false)}
+      onLostPointerCapture={() => end(false)}
       onContextMenu={(e) => {
         e.preventDefault();
         bridge()?.menu();
       }}
-      onHoverStart={() => onHover(true)}
-      onHoverEnd={() => onHover(false)}
     >
       <motion.div className="orb-body" animate={ctl}>
         <i className="orb-halo" />
@@ -351,13 +368,12 @@ export function DockApp() {
   const [st, setSt] = useState<DockState | null>(null);
   const [queue, setQueue] = useState<Alert[]>([]);
   const [open, setOpen] = useState(() => import.meta.env.VITE_DEMO === '1' && new URLSearchParams(location.search).get('dock') === 'panel');
-  const [hover, setHover] = useState(false);
+  const [surface, setSurface] = useState<Surface | null>(null);
   const [visible, setVisible] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [pulse, setPulse] = useState(0);
   const [hint, setHint] = useState<string | null>(null);
-  const dragging = useRef(false);
   const lRef = useRef<Layout | null>(null);
+  const lastAlert = useRef<string | undefined>(undefined);
   lRef.current = l;
 
   const orbPoint = () => {
@@ -373,9 +389,14 @@ export function DockApp() {
       setVisible(true);
     });
     b?.onState(setSt);
-    b?.onAlert((a) => {
+    b?.onHover(setSurface);
+    b?.onCards((cards) => {
+      setQueue(cards);
+      const a = cards[0];
+      if (a?.key === lastAlert.current) return;
+      lastAlert.current = a?.key;
+      if (!a) return;
       setOpen(false);
-      setQueue((q) => [...q.filter((x) => x.key !== a.key), a].slice(-6));
       setPulse((n) => n + 1);
       setTimeout(() => {
         const o = orbPoint();
@@ -385,6 +406,7 @@ export function DockApp() {
     b?.onRetract(() => {
       setOpen(false);
       setVisible(false);
+      setSurface(null);
     });
     b?.onAbsorb(() => {
       setPulse((n) => n + 1);
@@ -397,32 +419,27 @@ export function DockApp() {
     return off;
   }, []);
 
-  // Pass clicks through everything except the knot, its cards and its panel.
+  // Report interactive bounds while surfaces animate, including when the pointer is stationary.
   useEffect(() => {
-    let last = false;
-    const set = (v: boolean) => {
-      if (v !== last) {
-        last = v;
-        bridge()?.hit(v);
+    const b = bridge();
+    if (!b || !visible) return;
+    let last = '';
+    let frame = 0;
+    const measure = () => {
+      const regions = Array.from(document.querySelectorAll<HTMLElement>('[data-surface]'), el => {
+        const r = el.getBoundingClientRect();
+        return { surface: el.dataset.surface as Surface, x: r.left, y: r.top, w: r.width, h: r.height };
+      });
+      const key = JSON.stringify(regions);
+      if (key !== last) {
+        last = key;
+        b.regions(regions);
       }
+      frame = requestAnimationFrame(measure);
     };
-    const move = (e: MouseEvent) => !dragging.current && set(!!(e.target as Element | null)?.closest?.('[data-hit]'));
-    const leave = () => !dragging.current && set(false);
-    const off = bridge()?.onPointer?.(({ x, y }) => !dragging.current && set(!!document.elementFromPoint(x, y)?.closest('[data-hit]')));
-    addEventListener('mousemove', move);
-    document.addEventListener('mouseleave', leave);
-    return () => {
-      off?.();
-      removeEventListener('mousemove', move);
-      document.removeEventListener('mouseleave', leave);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (queue.length) return;
-    const t = setTimeout(() => bridge()?.idle(), 420);
-    return () => clearTimeout(t);
-  }, [queue.length]);
+    measure();
+    return () => cancelAnimationFrame(frame);
+  }, [visible]);
 
   useEffect(() => {
     if (!hint) return;
@@ -431,13 +448,11 @@ export function DockApp() {
   }, [hint]);
 
   // Close the panel a moment after the pointer has been inside and then left both the knot and the panel.
-  const [panelHover, setPanelHover] = useState(false);
   const touched = useRef(false);
-  const inside = hover || panelHover;
+  const inside = surface === 'orb' || surface === 'panel';
   useEffect(() => {
     if (!open) {
       touched.current = false;
-      setPanelHover(false);
       return;
     }
     if (inside) {
@@ -448,11 +463,6 @@ export function DockApp() {
     const t = setTimeout(() => setOpen(false), 1400);
     return () => clearTimeout(t);
   }, [open, inside]);
-
-  const pop = useCallback((key: string) => {
-    setPaused(false);
-    setQueue((q) => q.filter((a) => a.key !== key));
-  }, []);
 
   const cmd = (c: Command, at?: DOMRect) => {
     bridge()?.cmd(c);
@@ -470,9 +480,9 @@ export function DockApp() {
   const p = st?.partner;
 
   return (
-    <div className="dock" onPointerDown={() => (dragging.current = false)}>
+    <div className="dock">
       <canvas id="dock-fx" className="fx-layer" />
-      <div className="dock-stack" style={{ ...anchor(l), width: 340 }}>
+      <div className="dock-stack" style={{ ...anchor(l), width: Math.min(340, l.width - 36) }}>
         <AnimatePresence>
           {queue.length > 1 &&
             [1, 2].slice(0, Math.min(2, queue.length - 1)).map((i) => (
@@ -487,14 +497,14 @@ export function DockApp() {
               />
             ))}
         </AnimatePresence>
-        <AnimatePresence mode="popLayout">{top && <DockCard key={top.key} a={top} l={l} more={queue.length - 1} paused={paused} setPaused={setPaused} onDone={() => pop(top.key)} />}</AnimatePresence>
+        <AnimatePresence mode="wait">{top && <DockCard key={top.key} a={top} l={l} more={queue.length - 1} paused={surface === 'card'} />}</AnimatePresence>
       </div>
-      <AnimatePresence>{open && !queue.length && <Panel key="panel" st={st ?? EMPTY} l={l} onCmd={cmd} onHover={setPanelHover} />}</AnimatePresence>
+      <AnimatePresence>{open && !queue.length && <Panel key="panel" st={st ?? EMPTY} l={l} onCmd={cmd} />}</AnimatePresence>
       <AnimatePresence>
-        {(hint || (hover && !open && !queue.length && p)) && visible && (
+        {(hint || (surface === 'orb' && !open && !queue.length && p)) && visible && (
           <motion.div
             className="dock-tip"
-            style={{ position: 'absolute', top: l.oy - 17, [l.h === 'right' ? 'right' : 'left']: l.h === 'right' ? innerWidth - l.ox + ORB / 2 + 10 : l.ox + ORB / 2 + 10 }}
+            style={{ position: 'absolute', top: l.oy - 17, [l.h === 'right' ? 'right' : 'left']: l.h === 'right' ? l.width - l.ox + ORB / 2 + 10 : l.ox + ORB / 2 + 10 }}
             initial={{ opacity: 0, x: l.h === 'right' ? 10 : -10, scale: 0.9 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.92 }}
@@ -515,10 +525,9 @@ export function DockApp() {
           l={l}
           visible={visible}
           pulse={pulse}
-          onHover={setHover}
           onClick={() => {
             setHint(null);
-            if (queue.length) setQueue([]);
+            if (top) void bridge()?.action(top.key, 'dismiss').catch(() => undefined);
             else setOpen((o) => !o);
           }}
           onFire={() => {

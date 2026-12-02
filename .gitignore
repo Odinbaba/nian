@@ -5,6 +5,13 @@ release/
 *.db
 *.db-*
 .env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+*.pem
+keystore.env
 *.jks
 *.keystore
 keystore.properties
