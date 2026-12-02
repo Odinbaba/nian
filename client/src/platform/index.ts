@@ -1,14 +1,15 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { NativeItem, PlatformHooks } from '../core/engine';
-import { random, unb64 } from '../core/bytes';
+import { unb64 } from '../core/bytes';
 import type { Alert } from '../core/types';
+import { webDataKey } from './web-key';
 
 /** Builds may bake in a relay (`VITE_NIAN_SERVER`); otherwise the user enters one during setup. */
 export const DEFAULT_SERVER: string = import.meta.env.VITE_NIAN_SERVER || '';
 /** Same id as WatchService.PUSH_ID: a decrypted notification replaces the generic one. */
 const WATCH_PUSH_ID = 7002;
 
-export const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || '1.1.1';
+export const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || '1.2.0';
 
 export interface IslandAction {
   key: string;
@@ -44,6 +45,7 @@ export interface Command {
 interface DesktopBridge {
   dataKey(): Promise<string>;
   deviceName(): Promise<string>;
+  capabilities(): Promise<{ os: 'win32' | 'darwin' | 'linux'; dock: boolean; autostart: boolean; shortcut: boolean }>;
   islandShow(a: Alert): void;
   onIslandAction(cb: (a: IslandAction) => void): void;
   onCommand(cb: (cmd: Command) => void): void;
@@ -61,14 +63,17 @@ interface DesktopBridge {
   setDock(v: boolean): Promise<void>;
 }
 
-interface AndroidNative {
+interface MobileNative {
   getKey(): Promise<{ key: string }>;
+  deviceName(): Promise<{ name: string }>;
+  setSecure(o: { on: boolean }): Promise<void>;
+}
+
+interface AndroidNative extends MobileNative {
   startWatch(o: { server: string; token: string }): Promise<void>;
   stopWatch(): Promise<void>;
-  setSecure(o: { on: boolean }): Promise<void>;
   batteryOptimized(): Promise<{ optimized: boolean }>;
   openBatterySettings(): Promise<void>;
-  deviceName(): Promise<{ name: string }>;
 }
 
 declare global {
@@ -88,47 +93,16 @@ export interface Platform extends PlatformHooks {
   setSecure?(on: boolean): Promise<void>;
   battery?: { optimized(): Promise<boolean>; open(): Promise<void> };
   exactAlarms?: { check(): Promise<boolean>; open(): Promise<void> };
+  enableNotifications?(): Promise<boolean>;
+  shortcutKeys?: string[];
   setIsland?(on: boolean): void;
   saveImage(name: string, dataUrl: string): Promise<void>;
   openExternal(url: string): void;
   setBadge(n: number): void;
   minimize?(): void;
   dock?: { push(s: DockState): void; get(): Promise<boolean>; set(v: boolean): Promise<void> };
+  keyProtection: string;
   name: string;
-}
-
-// ---------------------------------------------------------------- web key store
-
-async function webDataKey(): Promise<Uint8Array> {
-  const db = await new Promise<IDBDatabase>((res, rej) => {
-    const r = indexedDB.open('nian-keys', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('k');
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
-  const get = (k: string) => new Promise<any>((res, rej) => {
-    const q = db.transaction('k').objectStore('k').get(k);
-    q.onsuccess = () => res(q.result);
-    q.onerror = () => rej(q.error);
-  });
-  const put = (k: string, v: unknown) => new Promise<void>((res, rej) => {
-    const t = db.transaction('k', 'readwrite');
-    t.objectStore('k').put(v, k);
-    t.oncomplete = () => res();
-    t.onerror = () => rej(t.error);
-  });
-  let wrap: CryptoKey | undefined = await get('wrap');
-  let sealed: { iv: Uint8Array; ct: ArrayBuffer } | undefined = await get('data');
-  if (!wrap || !sealed) {
-    wrap = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    const iv = random(12);
-    const key = random(32);
-    sealed = { iv, ct: await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, wrap, key as BufferSource) };
-    await put('wrap', wrap);
-    await put('data', sealed);
-    return key;
-  }
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.iv as BufferSource }, wrap, sealed.ct));
 }
 
 // ---------------------------------------------------------------- factory
@@ -136,14 +110,15 @@ async function webDataKey(): Promise<Uint8Array> {
 export async function createPlatform(): Promise<Platform> {
   const d = window.nianDesktop;
   if (d) {
-    const name = await d.deviceName();
+    const [name, caps] = await Promise.all([d.deviceName(), d.capabilities()]);
     document.documentElement.style.setProperty('--titlebar', '40px');
     document.documentElement.dataset.platform = 'desktop';
     return {
       kind: 'electron',
       name,
       deviceName: () => name,
-      dataKey: async () => unb64(await d.dataKey()),
+      keyProtection: caps.os === 'darwin' ? 'macOS 钥匙串' : caps.os === 'linux' ? '桌面系统密码库' : 'Windows DPAPI',
+      dataKey: async () => unb64(await d.dataKey(), 32),
       external: async (a) => {
         if (await d.isFocused()) return false;
         d.islandShow(a);
@@ -152,91 +127,107 @@ export async function createPlatform(): Promise<Platform> {
       haptic: () => undefined,
       onAction: (cb) => d.onIslandAction(cb),
       onCommand: (cb) => d.onCommand(cb),
-      autostart: { get: () => d.getAutostart(), set: (v) => d.setAutostart(v) },
+      autostart: caps.autostart ? { get: () => d.getAutostart(), set: (v) => d.setAutostart(v) } : undefined,
+      shortcutKeys: caps.shortcut ? (caps.os === 'darwin' ? ['⌘', '⌥', 'N'] : ['Ctrl', 'Alt', 'N']) : undefined,
       setIsland: (v) => d.setIslandEnabled(v),
       saveImage: async (n, u) => void (await d.saveFile(n, u)),
       openExternal: (u) => d.openExternal(u),
       setBadge: (n) => d.setBadge(n),
-      dock: { push: (s) => d.dockState(s), get: () => d.getDock(), set: (v) => d.setDock(v) },
+      dock: caps.dock ? { push: (s) => d.dockState(s), get: () => d.getDock(), set: (v) => d.setDock(v) } : undefined,
     };
   }
 
   if (Capacitor.isNativePlatform()) {
+    const kind = Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
+    const android = kind === 'android';
     const N = registerPlugin<AndroidNative>('NianNative');
     const { LocalNotifications } = await import('@capacitor/local-notifications');
     const { Haptics, ImpactStyle, NotificationType } = await import('@capacitor/haptics');
     const { App } = await import('@capacitor/app');
-    const { StatusBar, Style } = await import('@capacitor/status-bar');
-    document.documentElement.dataset.platform = 'android';
-    StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
-    StatusBar.setBackgroundColor({ color: '#08070c' }).catch(() => undefined);
-    StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
+    document.documentElement.dataset.platform = kind;
+    if (android) {
+      const { StatusBar, Style } = await import('@capacitor/status-bar');
+      void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
+      void StatusBar.setBackgroundColor({ color: '#08070c' }).catch(() => undefined);
+      void StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
+    }
     const commandCbs: ((cmd: Command) => void)[] = [];
-    App.addListener('backButton', () => commandCbs.forEach((cb) => cb({ type: 'back' })));
+    if (android) void App.addListener('backButton', () => commandCbs.forEach((cb) => cb({ type: 'back' })));
     let foreground = true;
-    App.addListener('appStateChange', (s) => (foreground = s.isActive));
+    void App.addListener('appStateChange', (s) => (foreground = s.isActive));
     await LocalNotifications.registerActionTypes({
       types: [
-        { id: 'reminder', actions: [{ id: 'ack', title: '知道啦' }, { id: 'snooze', title: '稍后 10 分钟' }] },
-        { id: 'thought', actions: [{ id: 'echo', title: '❤️ 回应' }] },
+        { id: 'reminder', actions: [{ id: 'ack', title: '知道啦', foreground: true }, { id: 'snooze', title: '稍后 10 分钟', foreground: true }] },
+        { id: 'thought', actions: [{ id: 'echo', title: '❤️ 回应', foreground: true }] },
       ],
     }).catch(() => undefined);
-    await LocalNotifications.createChannel({ id: 'nian-alerts', name: '念念提醒', description: '嘱托与心意', importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FF5D7A' }).catch(() => undefined);
-    const name = (await N.deviceName().catch(() => ({ name: 'Android' }))).name;
+    if (android) await LocalNotifications.createChannel({ id: 'nian-alerts', name: '念念提醒', description: '嘱托与心意', importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FF5D7A' }).catch(() => undefined);
+    const notificationStyle = android ? { channelId: 'nian-alerts', smallIcon: 'ic_stat_nian', iconColor: '#FF5D7A' } : {};
+    const name = (await N.deviceName().catch(() => ({ name: android ? 'Android' : 'iOS' }))).name;
     const actionCbs: ((a: IslandAction) => void)[] = [];
-    LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
+    const pendingActions: IslandAction[] = [];
+    void LocalNotifications.addListener('localNotificationActionPerformed', (e) => {
       const x = e.notification.extra ?? {};
       const action = e.actionId === 'tap' ? 'open' : (e.actionId as IslandAction['action']);
-      actionCbs.forEach((cb) => cb({ key: x.key ?? '', action, rid: x.rid, occ: x.occ, tid: x.tid, text: action === 'echo' ? '❤️' : undefined }));
+      const event: IslandAction = { key: x.key ?? '', action, rid: x.rid, occ: x.occ, tid: x.tid, text: action === 'echo' ? '❤️' : undefined };
+      if (actionCbs.length) actionCbs.forEach((cb) => cb(event));
+      else pendingActions.push(event);
     });
-    let perm = false;
-    const ensurePerm = async () => {
-      if (perm) return true;
-      const p = await LocalNotifications.requestPermissions().catch(() => ({ display: 'denied' }));
-      return (perm = p.display === 'granted');
+    const ensurePerm = async (prompt = false) => {
+      try {
+        const { display } = await LocalNotifications.checkPermissions();
+        if (display === 'granted') return true;
+        return prompt && display !== 'denied' && (await LocalNotifications.requestPermissions()).display === 'granted';
+      } catch {
+        return false;
+      }
     };
-    void ensurePerm();
+    let schedule = Promise.resolve();
+    const scheduleReminders = async (items: NativeItem[]) => {
+      const pending = await LocalNotifications.getPending();
+      const ours = pending.notifications.filter((n) => n.extra?.scheduled);
+      if (items.length && !(await ensurePerm(foreground))) return;
+      if (ours.length) await LocalNotifications.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
+      const future = items.filter((it) => it.at > Date.now());
+      if (!future.length) return;
+      await LocalNotifications.schedule({
+        notifications: future.map((it) => ({ ...notificationStyle, id: it.id === WATCH_PUSH_ID ? WATCH_PUSH_ID + 1 : it.id, title: it.title, body: it.body, actionTypeId: 'reminder', schedule: { at: new Date(it.at), allowWhileIdle: true }, extra: { scheduled: true, key: it.key, rid: it.rid, occ: it.occ } })),
+      });
+    };
+    void cleanShareCache().catch(() => undefined);
     return {
-      kind: 'android',
+      kind,
       name,
       deviceName: () => name,
-      dataKey: async () => unb64((await N.getKey()).key),
+      keyProtection: android ? 'Android Keystore' : 'iOS 钥匙串',
+      dataKey: async () => unb64((await N.getKey()).key, 32),
+      enableNotifications: () => ensurePerm(true),
       external: async (a) => {
         if (foreground || a.silent || !(await ensurePerm())) return false;
         await LocalNotifications.schedule({
-          notifications: [{ id: a.kind === 'reminder' ? hash(a.key) : WATCH_PUSH_ID, title: a.title, body: `${a.emoji} ${a.body}`, channelId: 'nian-alerts', smallIcon: 'ic_stat_nian', iconColor: '#FF5D7A', actionTypeId: a.kind === 'reminder' ? 'reminder' : a.kind === 'thought' ? 'thought' : undefined, extra: { key: a.key, rid: a.rid, occ: a.occ, tid: a.tid } }],
+          notifications: [{ ...notificationStyle, id: android && a.kind !== 'reminder' ? WATCH_PUSH_ID : hash(a.key), title: a.title, body: `${a.emoji} ${a.body}`, actionTypeId: a.kind === 'reminder' ? 'reminder' : a.kind === 'thought' ? 'thought' : undefined, extra: { key: a.key, rid: a.rid, occ: a.occ, tid: a.tid } }],
         });
         return true;
       },
-      scheduleNative: async (items: NativeItem[]) => {
-        if (!(await ensurePerm())) return;
-        const pending = await LocalNotifications.getPending();
-        const ours = pending.notifications.filter((n) => n.extra?.scheduled);
-        if (ours.length) await LocalNotifications.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
-        if (!items.length) return;
-        await LocalNotifications.schedule({
-          notifications: items.map((it) => ({ id: it.id, title: it.title, body: it.body, channelId: 'nian-alerts', smallIcon: 'ic_stat_nian', iconColor: '#FF5D7A', actionTypeId: 'reminder', schedule: { at: new Date(it.at), allowWhileIdle: true }, extra: { scheduled: true, key: `r:${it.rid}:${it.occ}:0`, rid: it.rid, occ: it.occ } })),
-        });
-      },
-      watch: (cfg) => void (cfg ? N.startWatch(cfg) : N.stopWatch()).catch(() => undefined),
+      scheduleNative: (items) => (schedule = schedule.catch(() => undefined).then(() => scheduleReminders(items))),
+      watch: android ? (cfg) => void (cfg ? N.startWatch(cfg) : N.stopWatch()).catch(() => undefined) : undefined,
       haptic: (k) => {
         if (k === 'success') void Haptics.notification({ type: NotificationType.Success }).catch(() => undefined);
         else void Haptics.impact({ style: k === 'heavy' ? ImpactStyle.Heavy : k === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light }).catch(() => undefined);
       },
-      onAction: (cb) => void actionCbs.push(cb),
+      onAction: (cb) => {
+        actionCbs.push(cb);
+        pendingActions.splice(0).forEach(cb);
+      },
       onCommand: (cb) => void commandCbs.push(cb),
-      minimize: () => void App.minimizeApp(),
+      minimize: android ? () => void App.minimizeApp() : undefined,
       setSecure: (on) => N.setSecure({ on }),
-      battery: { optimized: async () => (await N.batteryOptimized()).optimized, open: () => N.openBatterySettings() },
-      exactAlarms: {
+      battery: android ? { optimized: async () => (await N.batteryOptimized()).optimized, open: () => N.openBatterySettings() } : undefined,
+      exactAlarms: android ? {
         check: async () => (await LocalNotifications.checkExactNotificationSetting()).exact_alarm === 'granted',
         open: async () => void (await LocalNotifications.changeExactNotificationSetting()),
-      },
-      saveImage: async (n, u) => {
-        const blob = await (await fetch(u)).blob();
-        const file = new File([blob], n, { type: 'image/png' });
-        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: '念念' });
-      },
+      } : undefined,
+      saveImage: nativeShare,
       openExternal: (u) => void window.open(u, '_blank'),
       setBadge: () => undefined,
     };
@@ -246,6 +237,7 @@ export async function createPlatform(): Promise<Platform> {
   return {
     kind: 'web',
     name: 'Browser',
+    keyProtection: '不可导出的浏览器密钥',
     deviceName: () => (navigator.userAgent.includes('Mobile') ? '手机浏览器' : '浏览器'),
     dataKey: webDataKey,
     external: async (a) => {
@@ -267,6 +259,29 @@ export async function createPlatform(): Promise<Platform> {
     openExternal: (u) => void window.open(u, '_blank', 'noopener'),
     setBadge: () => undefined,
   };
+}
+
+const shareFolder = 'nian-share';
+
+async function cleanShareCache() {
+  const { Directory, Filesystem } = await import('@capacitor/filesystem');
+  const now = Date.now();
+  const entries = await Filesystem.readdir({ path: shareFolder, directory: Directory.Cache }).catch(() => ({ files: [] }));
+  await Promise.all(entries.files.map((file) => {
+    if (!/^\d+-nian-[\w.-]+\.(?:json|png)$/.test(file.name)) return;
+    const time = Number(file.name.split('-', 1)[0]);
+    if (now - time > 86400e3) return Filesystem.deleteFile({ path: `${shareFolder}/${file.name}`, directory: Directory.Cache }).catch(() => undefined);
+  }));
+}
+
+async function nativeShare(name: string, url: string) {
+  if (!/^nian-[\w.-]+\.(?:json|png)$/.test(name)) throw new Error('Invalid export filename');
+  const [{ Directory, Encoding, Filesystem }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
+  await cleanShareCache();
+  const isImage = url.startsWith('data:image/png;base64,');
+  const data = url.slice(url.indexOf(',') + 1);
+  const { uri } = await Filesystem.writeFile({ directory: Directory.Cache, path: `${shareFolder}/${Date.now()}-${name}`, data: isImage ? data : decodeURIComponent(data), encoding: isImage ? undefined : Encoding.UTF8, recursive: true });
+  await Share.share({ files: [uri], dialogTitle: '分享念念文件' });
 }
 
 function hash(s: string) {

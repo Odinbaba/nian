@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  给两个人用的提醒与心意。长按一下是想念，说一句话是惦记。<br/>
+  想起你，就捎一句。出门带伞，到了说一声。<br/>
   消息在设备之间端到端加密，中继服务器只经手密文。
 </p>
 
 <p align="center">
   <a href="../../releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/Odinbaba/nian?style=flat-square&color=ff5d7a&label=release"></a>
   <a href="../../actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Odinbaba/nian/ci.yml?style=flat-square&label=ci"></a>
-  <img alt="platforms" src="https://img.shields.io/badge/Android%20%C2%B7%20Windows-1f1a24?style=flat-square">
+  <a href="docs/platforms.md"><img alt="平台与验收状态" src="https://img.shields.io/badge/platforms-build%20guide-1f1a24?style=flat-square"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-1f1a24?style=flat-square"></a>
 </p>
 
@@ -41,14 +41,14 @@
 
 ### 电脑上：屏幕一角
 
-在 Windows 上关掉窗口，念念会收进屏幕右下角，变成一个小小的结，头像是对方。
+在支持浮窗的桌面环境中，关掉窗口，念念会收进屏幕一角。灯亮了，才展开给你看来信。Linux 的 Wayland 会话改用系统通知，不模拟浮窗，也不抢快捷键。
 
 <p align="center">
   <img src="docs/screenshots/dock-panel.jpg" width="38%" alt="展开的挂件" />
   <img src="docs/screenshots/dock-thought.jpg" width="38%" alt="来信" />
 </p>
 
-悬停可以看到对方此刻的状态；点开是快捷一念、今日心问和下一个嘱托；按住就念对方一下；拖到哪儿都行，松手会贴向最近的屏幕边缘。消息来了从结里浮出来，几条叠在一起，悬停时暂停倒计时。透明区域不拦鼠标。也可以用 `Ctrl` `Alt` `N` 在任何地方念一下。
+悬停可以看到对方最后更新的状态；点开是快捷一念、今日心问和下一个嘱托；按住就念对方一下。拖动后松手，挂件会贴向最近的屏幕边缘。几条来信会叠起来，悬停时暂缓收回；透明的地方不拦鼠标。快捷键是 Windows / X11 的 `Ctrl` `Alt` `N`，或 macOS 的 `⌘` `⌥` `N`（取决于系统能否注册）。
 
 ## 设计
 
@@ -58,9 +58,9 @@
 
 **a** 客户端是一套 React 代码，分别装进 Electron 和 Capacitor。加密、同步和提醒调度都在引擎里完成，界面只负责展示。桌面挂件是一个单独的沙箱窗口，只能拿到用于显示的快照。
 
-**b** 每条消息会为接收方的每一台设备单独封一次：X-Wing（ML-KEM-768 + X25519）协商出密钥，XChaCha20-Poly1305 加密，再由发送设备用 Ed25519 签名。明文先填充到固定档位，长度不会泄露内容。
+**b** 每条消息会为接收方的每一台设备单独封一次：X-Wing（ML-KEM-768 + X25519）协商出密钥，XChaCha20-Poly1305 加密，再由发送设备用 Ed25519 签名。明文先填充到固定档位，以减少精确长度带来的泄露。
 
-**c** 结绳码一共 8 位：前 2 位是公开的门牌号，后 6 位是 CPace 口令，只存在于两台设备上。服务器即使作恶也只有一次猜测机会，猜错这个码就作废。握手完成后双方交换并钉住对方的身份密钥。
+**c** 结绳码一共 8 位：前 2 位是公开的门牌号，后 6 位是 CPace 口令，不上传给中继。代码一次有效，握手完成后设备记录对方的身份密钥；见面或通话时，还可以核对同心码。
 
 **d** 身份密钥签发设备名册，设备密钥签发预密钥。签名预密钥每天轮换，一次性预密钥用过即删。恢复码经 Argon2id 派生密钥后加密身份，服务器只保存一段打不开的数据。
 
@@ -78,42 +78,46 @@
 
 ```bash
 # 域名已解析到这台 Ubuntu / Debian 服务器
-scp release/nian-server-linux-amd64 deploy/install.sh you@server:~/
+RELEASE_DIR=release/1.2.0.example  # 换成构建脚本打印的目录
+scp "$RELEASE_DIR/nian-server-linux-amd64" deploy/install.sh you@server:~/
 ssh you@server
 mv nian-server-linux-amd64 nian-server && chmod +x nian-server install.sh
 sudo ./install.sh --domain nian.example.com --email you@example.com
 ```
 
-脚本会创建专用用户，安装带沙箱的 systemd 服务（`MemoryMax=64M`），申请并自动续期证书，配置 nginx（HSTS、CSP、限流、不记访问日志），最后做一次端到端检查。如果 443 端口上已经有 `ssl_preread` 的 SNI 分流，它只在映射表里追加一行；每一步改动都先过 `nginx -t`，失败自动回滚。重复运行即升级，`--uninstall` 卸载。
+脚本会创建专用用户，安装带沙箱的 systemd 服务（`MemoryMax=64M`），申请并自动续期证书，配置 nginx（HSTS、CSP、限流、不记访问日志），最后检查本机与 HTTPS 入口。如果 443 端口上已经有 `ssl_preread` 的 SNI 分流，它只在映射表里追加一行；nginx 配置通过 `nginx -t` 后才重载。重复运行即升级，`--uninstall` 卸载。
 
 客户端从 [Releases](../../releases) 下载。第一次打开时填入中继地址即可；两个人用同一台中继。也可以在构建时用 `VITE_NIAN_SERVER` 预置地址。
 
 | 平台 | 文件 |
 | --- | --- |
-| Android 7.0+ | `Nian-<version>.apk`，签名证书 SHA-256 `b1:98:86:b1:95:ba:cf:a5:c7:81:9d:13:af:8e:2f:16:e1:f0:26:ef:26:a8:0b:cd:23:f0:e7:d5:8b:ca:c2:f4` |
+| Android 7.0+ | `Nian-<version>.apk`，当前签名证书 SHA-256 `b1:98:86:b1:95:ba:cf:a5:c7:81:9d:13:af:8e:2f:16:e1:f0:26:ef:26:a8:0b:cd:23:f0:e7:d5:8b:ca:c2:f4` |
 | Windows 10 / 11 | `Nian-Setup-<version>.exe`（安装版）、`Nian-Portable-<version>.exe`（便携版） |
+| Linux | 支持构建 x86-64 / ARM64 的 AppImage 与 `.deb`；需已解锁的系统密码库 |
+| macOS | 提供 Intel 与 Apple 芯片通用 DMG 的打包配置；正式分发须签名并公证 |
+| iOS / iPadOS 16+ | 提供 Xcode 工程；签名、上架和真机验收完成前不提供 IPA |
 
-Windows 安装包没有代码签名，SmartScreen 会提示未知发布者；请先对照 `SHA256SUMS.txt`。
+是否已有可下载的版本，以 [Releases](../../releases) 为准。Windows 安装包没有代码签名，SmartScreen 可能提示未知发布者；请先对照 `SHA256SUMS.txt`。各平台安装、通知限制与可复现的验收步骤见 [平台说明](docs/platforms.md)。
 
 ## 开发
 
 需要 Go 1.26+、Node 22+；构建 Android 还需要 JDK 21 和 Android SDK 36。
 
 ```bash
-cd server && go test ./...
-cd client && npm ci && npx vitest run
+(cd server && go test ./...)
+(cd client && npm ci && npm test)
 
 # 用真实中继跑端到端测试：两个人、三台设备，配对、消息、心问、灵犀、多设备、恢复
-go build -o /tmp/nian-server ./server
-NIAN_SERVER_BIN=/tmp/nian-server npx vitest run src/core/engine.e2e.test.ts
+(cd server && go build -o /tmp/nian-server .)
+(cd client && NIAN_SERVER_BIN=/tmp/nian-server npm test -- src/core/engine.e2e.test.ts)
 
 # 带演示数据的界面，不连接任何服务器
-npm run dev
+(cd client && npm run dev)
 #   http://localhost:5199/?demo=1&tab=home         tab = home | remind | moments | us
 #   http://localhost:5199/?demo=1&dock=panel#dock  dock = idle | panel | thought | reminder | resonance | tip
 ```
 
-打包全部产物（中继、Windows 安装包与便携版、签名 APK、下载页）：
+打包当前系统的桌面版、中继、签名 APK 与下载页。每次构建会写入一个新的 `release/<version>.*` 目录，通用包与预填地址的包不要混放：
 
 ```bash
 export NIAN_KEYSTORE=/path/to/release.jks NIAN_KEYSTORE_PASSWORD=... NIAN_KEY_ALIAS=nian
@@ -125,8 +129,9 @@ scripts/release.sh
 server/            Go 中继：认证、名册校验、预密钥、密文队列、WebSocket、CPace 信箱、恢复保险箱
 client/src/core/   与界面无关的引擎（协议、配对、同步、调度、中文嘱托解析）及其测试
 client/src/ui/     React 界面；Dock.tsx 是桌面挂件
-client/electron/   Windows 外壳：app:// 源、挂件窗口、托盘、快捷键、DPAPI
+client/electron/   Windows / macOS / Linux：app:// 源、沙箱挂件、托盘、系统密钥库
 client/android/    Capacitor 外壳与原生插件：Keystore、后台守候、开机自启、防截屏
+client/ios/        Capacitor Xcode 工程：钥匙串、提醒、后台预览遮挡
 deploy/install.sh  中继部署脚本
 web/               下载页（纯静态，无第三方脚本）
 docs/              协议文档与图
@@ -134,6 +139,6 @@ docs/              协议文档与图
 
 ## 局限与计划
 
-目前没有双棘轮，泄露后不能自愈；签名仍是经典的 Ed25519；心问答案的「封存」只是客户端约定。这些都写在协议文档里。接下来想做的：iOS 与 macOS、后量子棘轮、加密的图片与语音、可复现构建与代码签名。
+目前没有双棘轮，密钥泄露后不能自愈；签名仍是经典的 Ed25519；心问答案的「封存」是官方客户端的展示规则。这些都写在协议文档里。iOS 未接入 APNs，不承诺后台实时收信；Android 后台守候也受系统权限和电池策略限制。
 
 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。代码以 [MIT](LICENSE) 许可发布。

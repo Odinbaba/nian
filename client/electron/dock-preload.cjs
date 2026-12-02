@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld('nianDock', {
   onAlert: on('dock-alert'),
   onAbsorb: on('dock-absorb'),
   onRetract: on('dock-retract'),
+  onPointer: (cb) => {
+    const handler = (_e, point) => cb(point);
+    ipcRenderer.on('dock-pointer', handler);
+    return () => ipcRenderer.removeListener('dock-pointer', handler);
+  },
   action: (a) => ipcRenderer.send('island-action', plain(a)),
   cmd: (c) => ipcRenderer.send('dock-cmd', plain(c)),
   hit: (v) => ipcRenderer.send('dock-hit', !!v),

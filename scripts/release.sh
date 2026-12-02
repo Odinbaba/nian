@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build every artifact into ./release and stage the download site in ./release/web.
+# Build the relay, the current OS's desktop packages, and the Android APK into ./release.
 #
-#   scripts/release.sh              # server + web + Windows + Android
+#   scripts/release.sh
 #   SKIP_ANDROID=1 scripts/release.sh
 #
 # Requirements: Go ≥1.26, Node ≥22, JDK 21, Android SDK 36 (ANDROID_HOME), and for a signed APK
@@ -11,9 +11,12 @@ set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 VERSION="$(node -p "require('./client/package.json').version")"
-OUT="$ROOT/release"
+mkdir -p "$ROOT/release"
+OUT="$(mktemp -d "$ROOT/release/$VERSION.XXXXXX")"
+OUT_NATIVE="$OUT"
+if command -v cygpath >/dev/null; then OUT_NATIVE="$(cygpath -m "$OUT")"; fi
 mkdir -p "$OUT"
-unset ELECTRON_RUN_AS_NODE
+unset ELECTRON_RUN_AS_NODE VITE_DEMO
 echo "› Nian $VERSION"
 
 echo "› tests"
@@ -28,39 +31,45 @@ done
 echo "› web bundle"
 (cd client && npx tsc --noEmit -p . && npx vite build)
 
-if [[ -z "${SKIP_WINDOWS:-}" ]]; then
-  echo "› Windows"
+if [[ -z "${SKIP_DESKTOP:-}" ]]; then
+  desktop=()
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) [[ -n "${SKIP_WINDOWS:-}" ]] || desktop=(--win) ;;
+    Darwin) desktop=(--mac) ;;
+    Linux) desktop=(--linux) ;;
+  esac
   extra=()
   [[ -n "${NIAN_ELECTRON_DIST:-}" ]] && extra+=(-c.electronDist="$NIAN_ELECTRON_DIST")
-  (cd client && npx electron-builder --win --publish never "${extra[@]}")
-  cp client/release/Nian-Setup-"$VERSION".exe client/release/Nian-Portable-"$VERSION".exe "$OUT/"
+  if [[ ${#desktop[@]} -gt 0 ]]; then
+    (cd client && npx electron-builder "${desktop[@]}" --publish never "--config.directories.output=$OUT_NATIVE/desktop" ${extra[@]+"${extra[@]}"})
+    for f in "$OUT"/desktop/Nian-*"$VERSION"*.{exe,AppImage,deb,dmg}; do
+      [[ ! -f "$f" ]] || cp "$f" "$OUT/"
+    done
+  fi
 fi
 
 if [[ -z "${SKIP_ANDROID:-}" ]]; then
   echo "› Android"
-  (cd client && npx cap sync android && node scripts/icons.mjs)
-  [[ -n "${NIAN_KEYSTORE:-}" ]] || echo "  ! NIAN_KEYSTORE not set — the APK will be unsigned"
+  [[ -n "${NIAN_KEYSTORE:-}" ]] || { echo 'Set NIAN_KEYSTORE to sign Android releases, or set SKIP_ANDROID=1.' >&2; exit 1; }
+  (cd client && npx cap sync android)
   (cd client/android && ./gradlew assembleRelease --console=plain)
   apk=client/android/app/build/outputs/apk/release/app-release.apk
-  [[ -f "$apk" ]] || apk=client/android/app/build/outputs/apk/release/app-release-unsigned.apk
   cp "$apk" "$OUT/Nian-$VERSION.apk"
 fi
 
 echo "› download site"
-rm -rf "$OUT/web" && cp -r web "$OUT/web" && mkdir -p "$OUT/web/download"
-cd "$OUT"
-files=()
-for f in Nian-"$VERSION".apk Nian-Setup-"$VERSION".exe Nian-Portable-"$VERSION".exe; do [[ -f "$f" ]] && cp "$f" web/download/ && files+=("$f"); done
-(cd web/download && sha256sum "${files[@]}" > SHA256SUMS.txt)
-node -e '
-const fs = require("fs"), path = require("path");
-const v = process.argv[1], dir = "web/download";
-const sums = Object.fromEntries(fs.readFileSync(path.join(dir, "SHA256SUMS.txt"), "utf8").trim().split("\n").map(l => l.split(/\s+\*?/)).map(([h, n]) => [n, h]));
-const pick = (k, n) => fs.existsSync(path.join(dir, n)) ? { [k]: { name: n, sha256: sums[n], size: fs.statSync(path.join(dir, n)).size } } : {};
-const files = { ...pick("apk", `Nian-${v}.apk`), ...pick("exe", `Nian-Setup-${v}.exe`), ...pick("portable", `Nian-Portable-${v}.exe`) };
-fs.writeFileSync(path.join(dir, "release.json"), JSON.stringify({ version: v, date: new Date().toISOString(), files }, null, 2));
-' "$VERSION"
+mkdir -p "$OUT/web"
+cp -r web/. "$OUT/web/"
+if compgen -G "$OUT/Nian-*$VERSION*" >/dev/null; then
+  node scripts/stage-downloads.mjs "$OUT" "$OUT/web/download"
+fi
 cp "$ROOT/deploy/install.sh" "$OUT/"
-sha256sum nian-server-linux-* > SHA256SUMS-server.txt
+(
+  cd "$OUT"
+  if command -v sha256sum >/dev/null; then
+    sha256sum nian-server-linux-amd64 nian-server-linux-arm64
+  else
+    shasum -a 256 nian-server-linux-amd64 nian-server-linux-arm64
+  fi
+) > "$OUT/SHA256SUMS-server.txt"
 echo "✓ artifacts in $OUT"
-cat web/download/SHA256SUMS.txt

@@ -10,7 +10,7 @@ import { I } from './icons';
 import { Avatar, KnotMark, Seg, copyText, spring, useApp } from './kit';
 
 const ERR: Record<string, string> = {
-  mismatch: '结绳码不对，这次握手已作废。请让对方重新生成。',
+  mismatch: '结绳码没有对上。请让对方重新生成一个，再试一次。',
   expired: '结绳码已过期（10 分钟），请重新生成。',
   not_found: '找不到这个结绳码，可能已被使用或过期。',
   peer: '对方取消了或输入了错误的码。',
@@ -23,14 +23,20 @@ export function pairErrorText(e: unknown) {
   const s = (e as any)?.status;
   if (s === 0) return '连不上服务器，请检查网络';
   if (s === 429) return '尝试太频繁了，稍等一分钟';
-  return '配对失败：' + String((e as Error)?.message ?? e);
+  return '没能完成连接。请确认两台设备使用同一个服务器，再重新生成结绳码。';
 }
 
 export const qrPayload = (code: string, server: string) => `nian://pair/${code}?s=${encodeURIComponent(server)}`;
 
 export function parseQr(s: string): { code: string; server?: string } | null {
   const m = s.match(/^nian:\/\/pair\/(\d{8})(?:\?s=(.+))?$/);
-  if (m) return { code: m[1], server: m[2] ? decodeURIComponent(m[2]) : undefined };
+  if (m) {
+    try {
+      return { code: m[1], server: m[2] ? decodeURIComponent(m[2]) : undefined };
+    } catch {
+      return null;
+    }
+  }
   const d = s.replace(/\D/g, '');
   return d.length === 8 ? { code: d } : null;
 }
@@ -134,7 +140,7 @@ export function Tied({ bond, onDone, label = '开始念念' }: { bond: Bond; onD
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.4 }}>
         <div className="h-title">结成了</div>
         <div className="h-sub">
-          你和 <b>{bond.profile.name}</b> 之间，系上了一根只属于你们的线。
+          可以给 <b>{bond.profile.name}</b> 捎句话了。
         </div>
         <div className="section" style={{ marginTop: 22 }}>
           <div className="h-eyebrow" style={{ marginBottom: 10 }}>
@@ -142,7 +148,7 @@ export function Tied({ bond, onDone, label = '开始念念' }: { bond: Bond; onD
           </div>
           <SafetyGrid chars={safetyCode(me.ik.pub, bond.ik)} size={24} />
           <div className="small muted" style={{ marginTop: 10 }}>
-            见面或通话时对一对。一致，就说明这根线上没有第三个人。
+            见面或通话时，把这八个字逐个对一遍。一样，就确认了彼此的身份密钥。
           </div>
         </div>
         <button className="btn primary block" style={{ marginTop: 24 }} onClick={onDone}>
@@ -185,7 +191,7 @@ export function InviteFlow({ mode, onDone }: { mode: 'bond' | 'link'; onDone(bon
       <div style={{ textAlign: 'center', padding: 20 }}>
         <KnotMark size={90} draw />
         <div className="h-title">新设备已关联</div>
-        <div className="h-sub">钥匙和记录，都已安全地交给新设备。</div>
+        <div className="h-sub">新设备已接入同一身份，可以开始同步记录。</div>
         <button className="btn primary block" style={{ marginTop: 24 }} onClick={() => onDone()}>
           好
         </button>
@@ -324,8 +330,13 @@ export function Scanner({ onResult, onClose }: { onResult(s: string): void; onCl
     (async () => {
       try {
         const jsQR = (await import('jsqr')).default;
+        if (stopped) return;
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        const v = video.current!;
+        const v = video.current;
+        if (stopped || !v) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         v.srcObject = stream;
         await v.play();
         const tick = () => {
@@ -346,7 +357,8 @@ export function Scanner({ onResult, onClose }: { onResult(s: string): void; onCl
         };
         tick();
       } catch {
-        setErr('无法打开摄像头，请在系统设置中允许念念使用相机，或直接输入结绳码。');
+        stream?.getTracks().forEach((t) => t.stop());
+        if (!stopped) setErr('无法打开摄像头，请在系统设置中允许念念使用相机，或直接输入结绳码。');
       }
     })();
     return () => {

@@ -50,8 +50,10 @@ export function DailyQuestion({ bond, now }: { bond: Bond; now: number }) {
       setText('');
       if (theirs) {
         burst('resonance', r.left + r.width / 2, r.top - 40, 0.8);
-        toast('揭晓了 · 看看 TA 写了什么');
-      } else toast(`落笔了 · 等 ${bond.profile.name} 也写下，就能互相看见`);
+        toast('两份答案都到了。');
+      } else toast(`已保存。等 ${bond.profile.name} 也写好，你们就能交换答案。`);
+    } catch {
+      toast('没能保存答案，写下的内容还在。');
     } finally {
       setBusy(false);
     }
@@ -69,11 +71,11 @@ export function DailyQuestion({ bond, now }: { bond: Bond; now: number }) {
       <div className="q-text serif">{QUESTIONS[q]}</div>
       {!mine ? (
         <>
-          <textarea className="textarea q-input" rows={2} maxLength={600} placeholder="写下你的答案，只有 TA 能看见" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="textarea q-input" rows={2} maxLength={600} placeholder="想到什么，就写什么。" aria-label="今天的答案" value={text} onChange={(e) => setText(e.target.value)} />
           <div className="row between" style={{ marginTop: 10, position: 'relative' }}>
             <span className="small muted">{theirs ? `${bond.profile.name} 已作答 · 写下你的，就能看见` : '两个人都写下，答案才会揭晓'}</span>
             <button className="btn primary small" disabled={!text.trim() || busy} onClick={submit}>
-              落笔
+              保存答案
             </button>
           </div>
         </>

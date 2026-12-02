@@ -5,7 +5,7 @@
  * - Keeps the encryption engine alive in the (possibly hidden) main window; closing tucks it into the corner.
  * - A transparent, always-on-top companion lives at the screen edge: a knot you can hover, click, hold and drag;
  *   incoming moments bloom out of it as cards. Clicks pass through everything except the knot itself.
- * - Protects the local data key with Windows DPAPI via safeStorage.
+ * - Protects the local data key with the platform's OS key store.
  */
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } = require('electron');
 const { randomBytes } = require('node:crypto');
@@ -19,6 +19,13 @@ const ORIGIN = 'app://nian';
 const HIDDEN = process.argv.includes('--hidden');
 const ICON = path.join(__dirname, 'icons', 'icon.png');
 const TRAY = path.join(__dirname, 'icons', 'tray.png');
+const LINUX = process.platform === 'linux';
+const MAC = process.platform === 'darwin';
+const WIN = process.platform === 'win32';
+const ozone = app.commandLine.getSwitchValue('ozone-platform');
+const wayland = LINUX && (ozone === 'wayland' || (ozone !== 'x11' && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY)));
+const canDock = !wayland;
+const canAutostart = !LINUX || (app.isPackaged && !process.env.FLATPAK_ID && !process.env.SNAP);
 
 const DOCK_W = 400;
 const DOCK_H = 620;
@@ -26,9 +33,9 @@ const ORB = 60;
 const EDGE = 18; // gap between the knot and the screen edge
 const INSET = EDGE + ORB / 2;
 
-app.setAppUserModelId('app.nian.desktop');
+if (WIN) app.setAppUserModelId('app.nian.desktop');
 // Development runs never touch an installed copy's data (or its single-instance lock).
-if (!app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'nian-dev'));
+if (!app.isPackaged) app.setPath('userData', process.env.NIAN_SMOKE_DIR || path.join(app.getPath('appData'), 'nian-dev'));
 if (!app.requestSingleInstanceLock()) app.quit();
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
@@ -45,6 +52,8 @@ let dockLayoutSent = null;
 let drag = null;
 let snapTimer = null;
 let retractTimer = null;
+let quickShortcut = false;
+let keyAccess;
 const dockPrefs = { enabled: true, x: null, y: null };
 
 const PRESETS = [
@@ -71,15 +80,23 @@ function serve() {
 }
 
 function harden() {
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'notifications' || perm === 'clipboard-sanitized-write'));
-  session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'notifications' || perm === 'clipboard-sanitized-write');
+  const local = (url) => url?.startsWith(`${ORIGIN}/`);
+  const basic = (perm) => perm === 'notifications' || perm === 'clipboard-sanitized-write';
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => {
+    cb(wc === main?.webContents && local(details.requestingUrl) &&
+      (basic(perm) || (perm === 'media' && details.isMainFrame && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video')));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, perm, requestingOrigin, details) => {
+    return wc === main?.webContents && (requestingOrigin === ORIGIN || local(requestingOrigin)) &&
+      (basic(perm) || (perm === 'media' && details.mediaType === 'video'));
+  });
   app.on('web-contents-created', (_e, wc) => {
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https:\/\//.test(url)) shell.openExternal(url);
       return { action: 'deny' };
     });
     wc.on('will-navigate', (e, url) => {
-      if (!url.startsWith(ORIGIN) && !(process.env.NIAN_URL && !app.isPackaged)) e.preventDefault();
+      if (!local(url) && !(process.env.NIAN_URL && !app.isPackaged)) e.preventDefault();
     });
     wc.on('will-attach-webview', (e) => e.preventDefault());
   });
@@ -109,10 +126,10 @@ function createMain() {
     icon: ICON,
     backgroundColor: '#08070c',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: '#f6f0e9', height: 40 },
+    titleBarOverlay: MAC ? false : { color: '#00000000', symbolColor: '#f6f0e9', height: 40 },
     webPreferences: prefs('preload.cjs'),
   });
-  main.removeMenu();
+  if (!MAC) main.removeMenu();
   // Development-only hooks (ignored in packaged builds): load a custom URL and/or capture a screenshot.
   const devUrl = !app.isPackaged && process.env.NIAN_URL;
   main.loadURL(devUrl || `${ORIGIN}/index.html`);
@@ -127,11 +144,15 @@ function createMain() {
     }, Number(process.env.NIAN_DELAY || 5000));
   }
   main.once('ready-to-show', () => {
-    if (!HIDDEN) main.show();
+    if (!HIDDEN || wayland || (!tray && !canDock)) main.show();
     syncDock();
   });
   main.on('close', (e) => {
     if (!quitting) {
+      if (wayland || (!MAC && !tray && !canDock)) {
+        app.quit();
+        return;
+      }
       e.preventDefault();
       main.hide();
       if (dockPrefs.enabled) dock?.webContents.send('dock-absorb');
@@ -231,8 +252,22 @@ function createDock() {
   });
   dock.setAlwaysOnTop(true, 'floating');
   dock.setVisibleOnAllWorkspaces(true);
-  dock.setIgnoreMouseEvents(true, { forward: true });
+  ignoreDockMouse();
   dock.loadURL(`${ORIGIN}/index.html#dock`);
+  if (LINUX) {
+    // X11 does not forward mouse moves through an ignored window.
+    const poll = setInterval(() => {
+      if (!dockReady || !dock.isVisible() || drag) return;
+      const at = screen.getCursorScreenPoint();
+      const bounds = dock.getContentBounds();
+      dock.webContents.send('dock-pointer', { x: at.x - bounds.x, y: at.y - bounds.y });
+    }, 60);
+    dock.once('closed', () => clearInterval(poll));
+  }
+}
+
+function ignoreDockMouse() {
+  dock.setIgnoreMouseEvents(true, LINUX ? undefined : { forward: true });
 }
 
 /** The companion shows while the main window is tucked away, or while it has something to say. */
@@ -250,7 +285,7 @@ function syncDock() {
   } else if (dock.isVisible()) {
     dock.webContents.send('dock-retract');
     retractTimer = setTimeout(() => {
-      dock.setIgnoreMouseEvents(true, { forward: true });
+      ignoreDockMouse();
       dock.hide();
     }, 300);
   }
@@ -291,16 +326,15 @@ function snapDock() {
 
 function refreshTray() {
   if (!tray) return;
-  const auto = app.getLoginItemSettings().openAtLogin;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开念念', click: () => showMain() },
       { label: '快速一念', submenu: PRESETS.map(([id, label]) => ({ label, click: () => main?.webContents.send('command', { type: 'quick', arg: id }) })) },
       { label: '新的嘱托', click: () => showMain({ type: 'tab', arg: 'remind' }) },
       { type: 'separator' },
-      { label: '桌面挂件', type: 'checkbox', checked: dockPrefs.enabled, click: (i) => setDockEnabled(i.checked) },
+      ...(canDock ? [{ label: '桌面挂件', type: 'checkbox', checked: dockPrefs.enabled, click: (i) => setDockEnabled(i.checked) }] : []),
       { label: '勿扰一小时', click: () => main?.webContents.send('command', { type: 'mute', arg: '60' }) },
-      { label: '开机启动', type: 'checkbox', checked: auto, click: (i) => setAutostart(i.checked).then(refreshTray) },
+      ...(canAutostart ? [{ label: '登录时启动', type: 'checkbox', checked: autostartEnabled(), click: (i) => setAutostart(i.checked).catch(() => undefined).finally(refreshTray) }] : []),
       { type: 'separator' },
       { label: '退出', click: () => { quitting = true; app.quit(); } },
     ]),
@@ -308,26 +342,83 @@ function refreshTray() {
 }
 
 function buildTray() {
-  tray = new Tray(nativeImage.createFromPath(TRAY));
-  tray.setToolTip('念念');
-  refreshTray();
-  tray.on('click', () => showMain());
+  try {
+    const image = nativeImage.createFromPath(TRAY);
+    const trayImage = MAC ? image.resize({ width: 20, height: 20 }) : image;
+    if (MAC) trayImage.setTemplateImage(true);
+    tray = new Tray(trayImage);
+    tray.setToolTip('念念');
+    refreshTray();
+    tray.on('click', () => showMain());
+  } catch (err) {
+    console.warn('Could not create the desktop tray:', err.message);
+  }
+}
+
+function autostartFile() {
+  const dir = process.env.XDG_CONFIG_HOME;
+  return path.join(dir && path.isAbsolute(dir) ? dir : path.join(os.homedir(), '.config'), 'autostart', 'app.nian.desktop-login.desktop');
+}
+
+function autostartEnabled() {
+  if (!canAutostart) return false;
+  return LINUX ? fs.existsSync(autostartFile()) : app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
 }
 
 async function setAutostart(on) {
+  if (!canAutostart) return;
+  if (LINUX) {
+    const file = autostartFile();
+    if (!on) {
+      await fs.promises.unlink(file).catch((e) => { if (e.code !== 'ENOENT') throw e; });
+      return;
+    }
+    const exe = process.env.APPIMAGE || process.execPath;
+    if (!path.isAbsolute(exe) || /[\r\n]/.test(exe)) throw new Error('Invalid desktop executable path');
+    const quoted = exe.replace(/%/g, '%%').replace(/["\\$`]/g, '\\$&').replace(/\\/g, '\\\\');
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(file, `[Desktop Entry]\nType=Application\nName=Nian\nExec="${quoted}" --hidden\nTerminal=false\n`, { mode: 0o600 });
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
 }
 
-async function dataKey() {
+function dataKey() {
+  keyAccess ??= readDataKey().finally(() => { keyAccess = undefined; });
+  return keyAccess;
+}
+
+async function readDataKey() {
   const file = path.join(app.getPath('userData'), 'vault.key');
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('OS key store unavailable');
+  // The Linux backend query describes the synchronous API, not the async provider.
+  // Keep the two paired, and reject Chromium's v10 fallback before it reaches disk.
+  if (LINUX) {
+    if (['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()) || !safeStorage.isEncryptionAvailable()) {
+      throw new Error('nian-keyring-required');
+    }
+  } else if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+    throw new Error('OS key store unavailable');
+  }
+  const write = async (sealed) => {
+    const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+    await fs.promises.writeFile(temp, sealed, { mode: 0o600, flag: 'wx' });
+    await fs.promises.rename(temp, file);
+  };
+  const fromKeyring = (b) => b.subarray(0, 3).toString() === 'v11';
   if (fs.existsSync(file)) {
-    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(fs.readFileSync(file));
-    if (shouldReEncrypt) fs.writeFileSync(file, await safeStorage.encryptStringAsync(result), { mode: 0o600 });
+    const sealed = await fs.promises.readFile(file);
+    if (LINUX) {
+      if (!fromKeyring(sealed)) throw new Error('nian-keyring-required');
+      return safeStorage.decryptString(sealed);
+    }
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(sealed);
+    if (shouldReEncrypt) await write(await safeStorage.encryptStringAsync(result));
     return result;
   }
   const key = randomBytes(32).toString('base64url');
-  fs.writeFileSync(file, await safeStorage.encryptStringAsync(key), { mode: 0o600 });
+  const sealed = LINUX ? safeStorage.encryptString(key) : await safeStorage.encryptStringAsync(key);
+  if (LINUX && !fromKeyring(sealed)) throw new Error('nian-keyring-required');
+  await write(sealed);
   return key;
 }
 
@@ -337,9 +428,10 @@ function ipc() {
   const fromMain = (e) => main && e.sender === main.webContents;
   const fromDock = (e) => dock && e.sender === dock.webContents;
   ipcMain.handle('data-key', (e) => (fromMain(e) ? dataKey() : null));
-  ipcMain.handle('device-name', () => `${os.hostname()} · Windows`);
+  ipcMain.handle('device-name', () => `${os.hostname()} · ${WIN ? 'Windows' : MAC ? 'macOS' : 'Linux'}`);
+  ipcMain.handle('capabilities', () => ({ os: process.platform, dock: canDock, autostart: canAutostart, shortcut: quickShortcut }));
   ipcMain.handle('is-focused', () => !!main && main.isVisible() && main.isFocused());
-  ipcMain.handle('autostart-get', () => app.getLoginItemSettings().openAtLogin);
+  ipcMain.handle('autostart-get', autostartEnabled);
   ipcMain.handle('autostart-set', (e, v) => fromMain(e) && setAutostart(!!v));
   ipcMain.handle('dock-get', () => dockPrefs.enabled);
   ipcMain.handle('dock-set', (e, v) => fromMain(e) && setDockEnabled(!!v));
@@ -358,7 +450,7 @@ function ipc() {
   ipcMain.on('island-show', (e, a) => {
     if (!fromMain(e) || !a) return;
     if (!popupsEnabled || !dock || !dockReady) {
-      new Notification({ title: String(a.title), body: `${a.emoji} ${a.body}`, icon: ICON, silent: true }).on('click', () => showMain()).show();
+      if (Notification.isSupported()) new Notification({ title: String(a.title), body: `${a.emoji} ${a.body}`, icon: ICON, silent: !!a.silent }).on('click', () => showMain()).show();
       return;
     }
     dockAlerting = true;
@@ -393,7 +485,7 @@ function ipc() {
   ipcMain.on('dock-hit', (e, on) => {
     if (!fromDock(e)) return;
     if (on) dock.setIgnoreMouseEvents(false);
-    else if (!drag) dock.setIgnoreMouseEvents(true, { forward: true });
+    else if (!drag) ignoreDockMouse();
   });
   ipcMain.on('dock-drag', (e, phase, x, y) => {
     if (!fromDock(e) || !Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -435,10 +527,16 @@ function ipc() {
   ipcMain.on('notify', (e, t, b) => fromMain(e) && new Notification({ title: String(t), body: String(b), icon: ICON }).show());
   ipcMain.on('open-external', (_e, url) => /^https:\/\//.test(url) && shell.openExternal(url));
   ipcMain.on('set-island', (e, v) => fromMain(e) && (popupsEnabled = !!v));
-  ipcMain.on('badge', (e, n) => fromMain(e) && main.setOverlayIcon(null, n ? `${n}` : ''));
+  ipcMain.on('badge', (e, n) => {
+    if (!fromMain(e)) return;
+    const count = Math.max(0, Number(n) || 0);
+    if (WIN) main.setOverlayIcon(count ? nativeImage.createFromPath(TRAY) : null, count ? `${count} 条新消息` : '');
+    else if (MAC || LINUX) app.setBadgeCount(count);
+  });
 }
 
 app.on('second-instance', () => showMain());
+app.on('activate', () => showMain());
 app.on('before-quit', () => (quitting = true));
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', (e) => e.preventDefault());
@@ -448,14 +546,21 @@ app.whenReady().then(() => {
   serve();
   harden();
   ipc();
+  if (!wayland) {
+    quickShortcut = globalShortcut.register('CommandOrControl+Alt+N', () => main?.webContents.send('command', { type: 'quick', arg: 'knot' }));
+    globalShortcut.register('CommandOrControl+Alt+M', () => (main?.isVisible() && main.isFocused() ? main.hide() : showMain()));
+  }
+  if (MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   createMain();
-  createDock();
+  if (canDock) createDock();
   buildTray();
-  globalShortcut.register('CommandOrControl+Alt+N', () => main?.webContents.send('command', { type: 'quick', arg: 'knot' }));
-  globalShortcut.register('CommandOrControl+Alt+M', () => (main?.isVisible() && main.isFocused() ? main.hide() : showMain()));
   screen.on('display-metrics-changed', () => dock?.isVisible() && placeDock(orbCenter()));
   screen.on('display-removed', () => dock?.isVisible() && placeDock(orbCenter()));
-  if (!app.isPackaged && process.env.NIAN_SELFTEST) selftest(process.env.NIAN_SELFTEST);
+  if (!app.isPackaged && dock && process.env.NIAN_SELFTEST) selftest(process.env.NIAN_SELFTEST);
+  if (!app.isPackaged && process.env.NIAN_SMOKE_DIR && process.env.NIAN_SMOKE_RELAY) {
+    require('../scripts/desktop-smoke.cjs')(main.webContents, process.env.NIAN_SMOKE_RELAY, process.env.NIAN_SMOKE_MODE)
+      .then(() => app.exit(0), (e) => { console.error(e.message); app.exit(1); });
+  }
 });
 
 /** Development-only: drive the corner companion through its states and capture each one. */

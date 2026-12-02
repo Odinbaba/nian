@@ -232,7 +232,7 @@ function RecoverySheet() {
 }
 
 function CryptoSheet() {
-  const { engine } = useApp();
+  const { engine, platform } = useApp();
   const s = engine.debugStats();
   const me = engine.me!;
   const items: [string, string][] = [
@@ -243,7 +243,7 @@ function CryptoSheet() {
     ['签名', 'Ed25519（身份密钥签设备名册，设备密钥签每条信封）'],
     ['前向保密', `一次性预密钥 ${s.otks} 把 · 签名预密钥每 24 小时轮换`],
     ['长度隐藏', '所有消息填充到固定档位（256B 起）'],
-    ['本机存储', engine.platform.kind === 'electron' ? 'XChaCha20 加密 · 密钥由 Windows DPAPI 保护' : engine.platform.kind === 'android' ? 'XChaCha20 加密 · 密钥由 Android Keystore 保护' : 'XChaCha20 加密 · 不可导出的 WebCrypto 密钥'],
+    ['本机存储', `XChaCha20 加密 · 密钥由${platform.keyProtection}保护`],
     ['我的身份指纹', me.pid],
     ['本设备', me.did],
   ];
@@ -254,7 +254,7 @@ function CryptoSheet() {
         <KnotMark size={64} />
       </div>
       <div className="h-sub" style={{ textAlign: 'center', marginBottom: 18 }}>
-        服务器只转递它读不懂的密文——不知道你们说了什么，也不知道你们是谁。
+        提醒和消息在设备上加密。中继只保留转递所需的设备、公钥和投递信息，读不到正文。
       </div>
       <div className="card tight">
         {items.map(([k, v]) => (
@@ -323,7 +323,7 @@ function DevicesSheet() {
         <I.plus width={18} /> 关联新设备
       </button>
       <div className="small muted" style={{ marginTop: 12, textAlign: 'center' }}>
-        最多 8 台。在新设备上选择「我已经在别的设备上用过念念 → 从我的另一台设备关联」。
+        最多 8 台。在新设备上选择「关联设备或找回身份」，再输入旧设备上的关联码。
       </div>
     </div>
   );
@@ -415,11 +415,19 @@ export function Us() {
 
       <Group title="提醒与打扰">
         <Row icon={<I.wave />} title="提示音" right={<Toggle on={st.sound} onChange={(v) => engine.updateSettings({ sound: v })} />} />
-        {platform.kind === 'android' && <Row icon={<I.bolt />} title="震动反馈" right={<Toggle on={st.haptics} onChange={(v) => engine.updateSettings({ haptics: v })} />} />}
+        {(platform.kind === 'android' || platform.kind === 'ios') && <Row icon={<I.bolt />} title="触感反馈" right={<Toggle on={st.haptics} onChange={(v) => engine.updateSettings({ haptics: v })} />} />}
+        {platform.enableNotifications && (
+          <Row icon={<I.bell />} title="系统通知" hint={platform.kind === 'ios' ? '已同步的嘱托可用系统通知；新消息会在打开应用后同步。' : '允许念念在应用外提醒你。'} onClick={async () => {
+            if (await platform.enableNotifications!()) {
+              engine.syncNative();
+              toast('系统通知已开启');
+            } else toast('请到系统设置为念念允许通知。');
+          }} />
+        )}
         <Row
           icon={<I.bell />}
           title="每小时最多弹出"
-          hint="超出的会静静收进时光里，不会丢"
+          hint="超过上限的消息仍会收取，只不弹窗。"
           right={
             <select className="select" style={{ width: 92, padding: '8px 10px' }} value={st.popupPerHour} onChange={(e) => engine.updateSettings({ popupPerHour: Number(e.target.value) })}>
               {[3, 6, 12, 30, 99].map((n) => (
@@ -461,15 +469,22 @@ export function Us() {
                 }
               />
             )}
-            <Row icon={<I.sparkle />} title="灵动弹窗" hint="窗口不在前台时，从挂件处浮现；关闭则用系统通知" right={<Toggle on={st.islandEnabled} onChange={(v) => { engine.updateSettings({ islandEnabled: v }); platform.setIsland?.(v); }} />} />
-            {auto !== null && <Row icon={<I.play />} title="开机启动" hint="安静地待在托盘里" right={<Toggle on={auto} onChange={async (v) => { await platform.autostart!.set(v); setAuto(v); }} />} />}
-            <Row icon={<I.keyboard />} title="快速一念" hint={<>任意位置按 <span className="kbd">Ctrl</span> <span className="kbd">Alt</span> <span className="kbd">N</span></>} />
+            {platform.dock && <Row icon={<I.sparkle />} title="灵动弹窗" hint="窗口不在前台时，从挂件处浮现；关闭则用系统通知。" right={<Toggle on={st.islandEnabled} onChange={(v) => { engine.updateSettings({ islandEnabled: v }); platform.setIsland?.(v); }} />} />}
+            {auto !== null && <Row icon={<I.play />} title="登录时启动" hint="登录后在后台运行。" right={<Toggle on={auto} onChange={async (v) => {
+              try {
+                await platform.autostart!.set(v);
+                setAuto(v);
+              } catch {
+                toast('没能更改登录启动设置。');
+              }
+            }} />} />}
+            {platform.shortcutKeys && <Row icon={<I.keyboard />} title="快速一念" hint={platform.shortcutKeys.map((key) => <span className="kbd" key={key}>{key}</span>)} />}
           </>
         )}
         {platform.kind === 'android' && (
           <>
-            <Row icon={<I.eye />} title="后台守候" hint="保持连接，TA 的念第一时间到达" right={<Toggle on={st.backgroundWatch} onChange={(v) => engine.updateSettings({ backgroundWatch: v })} />} />
-            {battery && <Row icon={<I.bolt />} title="允许后台运行" hint="关闭电池优化，避免系统杀掉念念" onClick={() => platform.battery!.open()} />}
+            <Row icon={<I.eye />} title="后台守候" hint="在后台保持连接。通知栏只显示来信提示。" right={<Toggle on={st.backgroundWatch} onChange={(v) => engine.updateSettings({ backgroundWatch: v })} />} />
+            {battery && <Row icon={<I.bolt />} title="允许后台运行" hint="若系统常中断守候，可在电池设置中放行念念。" onClick={() => platform.battery!.open()} />}
             {exact === false && <Row icon={<I.calendar />} title="精确提醒" hint="允许「闹钟和提醒」权限，嘱托准点响起" onClick={() => platform.exactAlarms!.open()} />}
           </>
         )}
@@ -477,8 +492,11 @@ export function Us() {
 
       <Group title="安全">
         <Row icon={<I.key />} title="恢复码" hint={st.recoveryCode ? '已开启' : '未开启 · 建议开启'} onClick={() => sheet(<RecoverySheet />)} />
-        <Row icon={<I.shield />} title="加密详情" hint="后量子混合加密 · 零知识服务器" onClick={() => sheet(<CryptoSheet />)} />
-        {platform.setSecure && <Row icon={<I.lock />} title="防截屏" hint="禁止截屏与录屏，最近任务中隐藏内容" right={<Toggle on={st.secureScreen} onChange={async (v) => { await platform.setSecure!(v); engine.updateSettings({ secureScreen: v }); }} />} />}
+        <Row icon={<I.shield />} title="加密详情" hint="消息在设备上加密，中继无法读取正文" onClick={() => sheet(<CryptoSheet />)} />
+        {platform.setSecure && <Row icon={<I.lock />} title={platform.kind === 'ios' ? '隐藏后台预览' : '防截屏'} hint={platform.kind === 'ios' ? '切换应用时遮住内容，不限制截屏。' : '禁止截屏与录屏，在最近任务中隐藏内容。'} right={<Toggle on={st.secureScreen} onChange={async (v) => {
+          await platform.setSecure!(v);
+          await engine.updateSettings({ secureScreen: v });
+        }} />} />}
       </Group>
 
       <Group title="外观">
@@ -488,16 +506,19 @@ export function Us() {
       </Group>
 
       <Group title="关于">
-        <Row icon={<I.knot />} title={`念念 ${APP_VERSION}`} hint="念念不忘，必有回响" />
+        <Row icon={<I.knot />} title={`念念 ${APP_VERSION}`} hint="想起你，就捎一句" />
         <Row icon={<I.globe />} title="服务器" hint={<span className="mono">{engine.session.server}</span>} />
         <Row
           icon={<I.download />}
           title="导出我的数据"
-          hint="JSON 明文，仅保存在你选择的位置"
+          hint="导出的是明文 JSON，请只保存在你信任的位置。"
           onClick={async () => {
-            const json = await engine.exportBackup();
-            await platform.saveImage(`nian-export-${Date.now()}.json`, 'data:application/json;charset=utf-8,' + encodeURIComponent(json));
-            toast('已导出');
+            try {
+              const json = await engine.exportBackup();
+              await platform.saveImage(`nian-export-${Date.now()}.json`, 'data:application/json;charset=utf-8,' + encodeURIComponent(json));
+            } catch {
+              toast('没能打开导出，请稍后再试。');
+            }
           }}
         />
         <Row

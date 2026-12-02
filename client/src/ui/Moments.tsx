@@ -252,17 +252,17 @@ async function shareCard(engine: ReturnType<typeof useApp>['engine'], platform: 
   });
   x.fillStyle = 'rgba(246,240,233,.35)';
   x.font = '30px "Songti SC","Noto Serif SC",serif';
-  x.fillText('念念不忘，必有回响', W / 2, 1330);
+  x.fillText('想起你，就捎一句', W / 2, 1330);
   await platform.saveImage(`nian-${dayKey(Date.now())}.png`, c.toDataURL('image/png'));
 }
 
 export function Moments() {
-  const { engine, sheet, platform } = useApp();
+  const { engine, sheet, platform, toast } = useApp();
   const now = useNow(60000);
   const bond = engine.primary;
   const stats = useStats(bond);
   const [wish, setWish] = useState('');
-  if (!bond || !stats) return <div className="page-inner"><Empty emoji="⏳" title="系上 TA 之后，这里会慢慢长出你们的时光" /></div>;
+  if (!bond || !stats) return <div className="page-inner"><Empty emoji="⏳" title="这里还没有两个人的记录" hint="系上以后，纪念日和来信都在这里。" /></div>;
   const me = engine.me!.pid;
   const days = bond.since ? daysBetween(bond.since, now) + 1 : undefined;
   const annivs = engine.list('anniv', bond.id).map((a) => ({ a, left: daysUntil(a.data.date, a.data.yearly, now) })).sort((x, y) => (x.left < 0 ? 1e9 : x.left) - (y.left < 0 ? 1e9 : y.left));
@@ -277,9 +277,9 @@ export function Moments() {
       <div className="row between">
         <div>
           <div className="h-eyebrow">时光</div>
-          <div className="h-title">每一念，都被好好收着</div>
+          <div className="h-title">回头翻翻</div>
         </div>
-        <button className="icon-btn" onClick={() => void shareCard(engine, platform, bond, stats)} aria-label="生成分享卡片">
+        <button className="icon-btn" onClick={() => void shareCard(engine, platform, bond, stats).catch(() => toast('没能生成卡片，请稍后重试。'))} aria-label="生成分享卡片">
           <I.share />
         </button>
       </div>

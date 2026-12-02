@@ -1,8 +1,9 @@
-// Renders docs/brand/logo.svg into every icon the desktop and Android builds need.
+// Renders the shared brand assets for desktop and mobile.
 import { Resvg } from '@resvg/resvg-js';
 import fs from 'node:fs';
 import path from 'node:path';
 import pngToIco from 'png-to-ico';
+import { PNG } from 'pngjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const svg = fs.readFileSync(path.join(root, '..', 'docs', 'brand', 'logo.svg'), 'utf8');
@@ -21,6 +22,13 @@ const glyph = svg.replace(/<rect[^>]*\/>/, '').replace(/<circle[^>]*\/>/g, '').r
 out(path.join(root, 'electron/icons/tray.png'), render(glyph, 32));
 out(path.join(root, 'electron/icons/tray@2x.png'), render(glyph, 64));
 out(path.join(root, 'public/icon-512.png'), render(svg, 512));
+
+const ios = path.join(root, 'ios/App/App/Assets.xcassets');
+if (fs.existsSync(ios)) {
+  const icon = PNG.sync.read(render(svg.replace(' rx="58"', ''), 1024));
+  out(path.join(ios, 'AppIcon.appiconset/AppIcon-512@2x.png'), PNG.sync.write(icon, { colorType: 2 }));
+  out(path.join(ios, 'Splash.imageset/knot.png'), render(glyph, 256));
+}
 
 // Android launcher icons (legacy + adaptive foreground) and a monochrome status-bar glyph.
 const res = path.join(root, 'android/app/src/main/res');

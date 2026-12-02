@@ -278,7 +278,7 @@ export function Composer({ initial, existing }: { initial?: Partial<ReminderData
             <I.sparkle width={14} /> 灵感
           </button>
         </label>
-        <input className="input" placeholder="例如：多喝热水不是敷衍，是真的心疼你" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} />
+        <input className="input" placeholder="例如：伞在门边的柜子上" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
 
       {target === 'both' && schedule.type !== 'once' && (
@@ -347,7 +347,7 @@ function Detail({ r }: { r: Rec<'reminder'> }) {
           </div>
         ) : (
           <div className="small muted" style={{ paddingLeft: 4 }}>
-            还没有回响
+            还没有人确认这条嘱托。
           </div>
         )}
       </div>
@@ -414,7 +414,7 @@ export function Reminders() {
       <div className="row between">
         <div>
           <div className="h-eyebrow">嘱托</div>
-          <div className="h-title">替你记得，也替你惦记</div>
+          <div className="h-title">有件事，别忘了</div>
         </div>
         <button className="icon-btn" style={{ width: 46, height: 46, borderRadius: 16, background: 'var(--thread)', color: '#fff', border: 0 }} onClick={() => sheet(<Composer />)} aria-label="新建">
           <I.plus />
@@ -424,11 +424,11 @@ export function Reminders() {
       <div className="card" style={{ marginTop: 20, padding: 8 }}>
         <div className="row" style={{ gap: 6 }}>
           <I.sparkle width={20} style={{ color: 'var(--rose-2)', marginLeft: 10, flex: 'none' }} />
-          <input className="input grow" style={{ border: 0, background: 'transparent', boxShadow: 'none' }} placeholder={`说一句，比如「明天下午3点提醒${pname}带伞」`} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void quickAdd()} />
+          <input className="input grow" style={{ border: 0, background: 'transparent', boxShadow: 'none' }} aria-label="用一句话添加嘱托" placeholder="例如：明天下午三点提醒我带伞" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void quickAdd()} />
           <AnimatePresence>
             {parsed && (
               <motion.button initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} className="btn primary small" onClick={() => void quickAdd()}>
-                {parsed.confident ? '嘱托' : '细调'}
+                {parsed.confident ? '记下' : '补全'}
               </motion.button>
             )}
           </AnimatePresence>
@@ -440,7 +440,7 @@ export function Reminders() {
                 <span className="chip sm on">
                   {parsed.emoji} {parsed.title}
                 </span>
-                <span className="chip sm">⏰ {parsed.schedule ? describeSchedule(parsed.schedule) : '还没听出时间'}</span>
+                <span className="chip sm">⏰ {parsed.schedule ? describeSchedule(parsed.schedule) : '需要填写时间'}</span>
                 <span className="chip sm">👤 {parsed.target === 'me' ? '自己' : parsed.target === 'both' ? '我们一起' : pname}</span>
                 {parsed.pre.map((p) => (
                   <span key={p} className="chip sm">
@@ -450,7 +450,7 @@ export function Reminders() {
                 {parsed.ritual && <span className="chip sm">🔥 仪式</span>}
               </div>
               <div className="small muted" style={{ padding: '2px 10px 6px' }}>
-                在本机读懂你的话，内容不离开设备
+                时间和对象在本机解析；发给对方时，提醒会加密。
               </div>
             </motion.div>
           )}
@@ -523,7 +523,7 @@ export function Reminders() {
         </AnimatePresence>
         {!list.length && (
           <Stagger>
-            <Empty emoji="🔔" title="还没有嘱托" hint="试试上面的输入框：「每天11点、15点、17点提醒TA喝水」" />
+            <Empty emoji="🔔" title="暂时没有要提醒的事" hint="下次怕忘了什么，就在这里记一笔。" />
           </Stagger>
         )}
       </div>

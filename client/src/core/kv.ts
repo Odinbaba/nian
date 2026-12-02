@@ -1,7 +1,6 @@
 /**
  * Encrypted local storage. Every value is sealed with XChaCha20-Poly1305 under a 256-bit data key
- * that the platform keeps in the OS key store (Windows DPAPI via Electron safeStorage, Android
- * Keystore, or a non-extractable WebCrypto key in browsers). The key name is bound as AAD so
+ * protected by the platform key store, or by a non-extractable WebCrypto key in browsers. The key name is bound as AAD so
  * values cannot be swapped between slots.
  */
 import { aeadOpen, aeadSeal } from './protocol';
@@ -15,15 +14,31 @@ export interface RawKV {
   clear(): Promise<void>;
 }
 
+export class VaultReadError extends Error {
+  constructor(public slot: string, cause: unknown) {
+    super('Local data could not be read', { cause });
+  }
+}
+
 export class SealedKV {
+  private key: Uint8Array;
+
   constructor(
     private raw: RawKV,
-    private key: Uint8Array,
-  ) {}
+    key: Uint8Array,
+  ) {
+    if (key.length !== 32) throw new Error('Invalid local data key');
+    // Keep an owned copy so callers can wipe their temporary bridge buffer.
+    this.key = new Uint8Array(key);
+  }
   async get<T>(k: string): Promise<T | undefined> {
     const v = await this.raw.get(k);
     if (!v) return undefined;
-    return JSON.parse(fromUtf8(aeadOpen(this.key, v, utf8(k)))) as T;
+    try {
+      return JSON.parse(fromUtf8(aeadOpen(this.key, v, utf8(k)))) as T;
+    } catch (e) {
+      throw new VaultReadError(k, e);
+    }
   }
   set(k: string, v: unknown) {
     return this.raw.set(k, aeadSeal(this.key, utf8(JSON.stringify(v)), utf8(k)));

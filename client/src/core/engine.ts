@@ -44,9 +44,9 @@ import {
 } from './types';
 
 export interface PlatformHooks {
-  kind: 'electron' | 'android' | 'web' | 'test';
+  kind: 'electron' | 'android' | 'ios' | 'web' | 'test';
   deviceName(): string;
-  /** Schedule OS-level notifications for when the app is not running (Android). */
+  /** Schedule OS-level notifications for when the app is not running. */
   scheduleNative?(items: NativeItem[]): Promise<void>;
   /** Hand the session to a native background watcher (Android). */
   watch?(cfg: { server: string; token: string } | null): void;
@@ -54,6 +54,7 @@ export interface PlatformHooks {
 
 export interface NativeItem {
   id: number;
+  key: string;
   at: number;
   title: string;
   body: string;
@@ -192,15 +193,17 @@ export class Engine extends EventTarget {
     return a.find((b) => b.id === this.settings.primaryBond) ?? a[0];
   }
 
-  setServer(url: string) {
-    this.session = { server: url.replace(/\/+$/, '') };
-    this.api = new Api(this.session.server);
-    return this.save('session');
+  async setServer(url: string) {
+    const session = { server: url.replace(/\/+$/, '') };
+    if (this.session.server === session.server) return;
+    await this.kv.set('session', session);
+    this.session = session;
+    this.api = new Api(session.server);
   }
 
-  async checkServer(url: string) {
-    const r = await new Api(url).req<{ service: string; proto: number }>('GET', '/v1/health');
-    if (r.service !== 'nian' || r.proto !== 1) throw new Error('not a nian server');
+  async checkServer(url: string, signal?: AbortSignal) {
+    const r = await new Api(url).req<{ ok: boolean; service: string; proto: number }>('GET', '/v1/health', undefined, {}, signal);
+    if (r?.ok !== true || r.service !== 'nian' || r.proto !== 1) throw new ApiError(0, 'incompatible_relay');
   }
 
   async createIdentity(profile: Omit<Profile, 'at'>) {
@@ -215,7 +218,7 @@ export class Engine extends EventTarget {
     const devices = [...existing.filter((d) => d.id !== did), { id: did, dsk: b64(dsk.pub), at: Date.now() }];
     const ver = Math.max(prevVer + 1, Date.now());
     const roster = signRoster(ik, ver, devices);
-    this.me = {
+    const me: Me = {
       pid: idFor(ik.pub),
       ik: { priv: b64(ik.priv), pub: b64(ik.pub) },
       did,
@@ -227,7 +230,8 @@ export class Engine extends EventTarget {
       profile,
       createdAt: Date.now(),
     };
-    await this.save('me');
+    await this.kv.set('me', me);
+    this.me = me;
     await this.register();
     await this.maintainPrekeys();
     await this.put('profile', null, profile, `profile:${this.me.pid}`);
@@ -290,6 +294,7 @@ export class Engine extends EventTarget {
     await this.save('revoked');
     this.platform.watch?.(null);
     this.stop();
+    await this.platform.scheduleNative?.([]).catch(() => undefined);
     this.changed('revoked');
   }
 
@@ -405,6 +410,9 @@ export class Engine extends EventTarget {
   start() {
     if (this.running || !this.me || this.revoked) return;
     this.running = true;
+    if (this.settings.backgroundWatch && this.session.token && (this.session.exp ?? 0) > Date.now()) {
+      this.platform.watch?.({ server: this.session.server, token: this.session.token });
+    }
     void this.loop();
     this.timers.push(setInterval(() => void this.tick(), 15e3));
     this.timers.push(setInterval(() => void this.housekeeping(), 30 * 60e3));
@@ -413,6 +421,7 @@ export class Engine extends EventTarget {
 
   stop() {
     this.running = false;
+    clearTimeout(this.nativeTimer);
     this.timers.forEach(clearInterval);
     this.timers = [];
     this.ws?.close();
@@ -894,7 +903,7 @@ export class Engine extends EventTarget {
       if (e.by !== this.me.pid || e.data.action !== 'snooze' || !until || until > now || until <= from) continue;
       const r = this.recs.get(e.data.rid) as Rec<'reminder'> | undefined;
       const later = this.occState(e.data.rid, e.data.occ).some((x) => x.ts > e.ts && x.by === this.me!.pid);
-      if (!r || r.del || later) continue;
+      if (!r || r.del || r.data.paused || !r.data.targets.includes(this.me.pid) || later) continue;
       this.alert({ key: `s:${e.id}`, kind: 'reminder', title: '稍后提醒', body: r.data.title, emoji: r.data.emoji, effect: effectFor(r.data.title), from: r.by, rid: r.id, occ: e.data.occ, at: until });
     }
     for (const c of this.list('capsule')) {
@@ -908,19 +917,40 @@ export class Engine extends EventTarget {
 
   private nativeTimer?: ReturnType<typeof setTimeout>;
   syncNative() {
-    if (!this.platform.scheduleNative || !this.me) return;
+    if (!this.platform.scheduleNative || !this.me || this.revoked) return;
     clearTimeout(this.nativeTimer);
     this.nativeTimer = setTimeout(() => {
       const now = Date.now();
       const items: NativeItem[] = [];
-      for (const r of this.remindersForMe()) {
-        for (const occ of occurrences(r.data.schedule, now, 12, 8 * 86400e3)) {
-          if (this.occState(r.id, occ).some((e) => e.by === this.me!.pid)) continue;
-          items.push({ id: hash32(`${r.id}:${occ}`), at: occ, title: r.by === this.me!.pid ? '念念 · 给自己的嘱托' : `念念 · ${this.nameOf(r.by)} 的嘱托`, body: `${r.data.emoji} ${r.data.title}`, rid: r.id, occ });
+      const pid = this.me!.pid;
+      const reminders = this.remindersForMe();
+      const records = new Map(reminders.map((r) => [r.id, r]));
+      const latest = new Map<string, Rec<'event'>>();
+      for (const e of this.list('event')) {
+        if (e.by !== pid || !records.has(e.data.rid)) continue;
+        const k = `${e.data.rid}:${e.data.occ}`;
+        if ((latest.get(k)?.ts ?? -1) < e.ts) latest.set(k, e);
+      }
+      const append = (r: Rec<'reminder'>, occ: number, at: number, key: string, prefix = '') => {
+        if (at <= now) return;
+        items.push({ id: hash32(key), key, at, title: prefix + (r.by === pid ? '给自己的嘱托' : `${this.nameOf(r.by)}的嘱托`), body: `${r.data.emoji} ${r.data.title}`, rid: r.id, occ });
+      };
+      for (const r of reminders) {
+        for (const lead of [0, ...r.data.pre]) {
+          const offset = lead * 60e3;
+          for (const occ of occurrences(r.data.schedule, now + offset, 60, 8 * 86400e3)) {
+            if (occ < r.ts || latest.has(`${r.id}:${occ}`)) continue;
+            append(r, occ, occ - offset, `r:${r.id}:${occ}:${lead}`, lead ? `提前 ${leadLabel(lead)} · ` : '');
+          }
+        }
+      }
+      for (const e of latest.values()) {
+        if (e.data.action === 'snooze' && e.data.until) {
+          append(records.get(e.data.rid)!, e.data.occ, e.data.until, `s:${e.id}`, '稍后提醒 · ');
         }
       }
       items.sort((a, b) => a.at - b.at);
-      void this.platform.scheduleNative!(items.slice(0, 60));
+      void this.platform.scheduleNative!(items.slice(0, 60)).catch(() => undefined);
     }, 500);
   }
 
@@ -1091,6 +1121,7 @@ export class Engine extends EventTarget {
   async wipe() {
     this.stop();
     this.platform.watch?.(null);
+    await this.platform.scheduleNative?.([]).catch(() => undefined);
     await this.api.req('POST', '/v1/auth/logout').catch(() => undefined);
     await this.kv.clear();
   }

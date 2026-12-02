@@ -302,9 +302,9 @@ function NoBond() {
         🪢
       </div>
       <div className="h-title" style={{ fontSize: 24 }}>
-        线的另一端，还空着
+        想把这根线系给谁？
       </div>
-      <div className="h-sub">邀请 TA，或者输入 TA 给你的结绳码。</div>
+      <div className="h-sub">可以发出一个结绳码，也可以输入对方给你的码。</div>
       <div className="row" style={{ marginTop: 22, justifyContent: 'center' }}>
         <button
           className="btn primary"
@@ -375,9 +375,9 @@ export function Home() {
     setTimeout(() => r && burst(effect, r.left + r.width / 2, r.top + r.height / 2, 1), 950);
     try {
       await engine.sendThought(bond.id, text, effect, preset);
-      if (engine.status !== 'online') toast('已存入待寄出，联网后自动送达');
+      if (engine.status !== 'online') toast('已留在本机，重新连上后寄出。');
     } catch {
-      toast('寄出失败，稍后自动重试');
+      toast('这一念没能寄出，请稍后再试。');
     }
   };
 
@@ -547,7 +547,7 @@ export function Home() {
                 ))}
               </div>
             ) : (
-              <Empty emoji="💌" title="还没有念过" hint="长按「念」，或点一句短语" />
+              <Empty emoji="💌" title="从第一句开始" hint="按住「念」，或挑一句发给对方。" />
             )}
           </div>
           </div>

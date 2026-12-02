@@ -44,7 +44,15 @@ export function mountFx(el: HTMLCanvasElement) {
   };
   resize();
   addEventListener('resize', resize);
-  return () => removeEventListener('resize', resize);
+  return () => {
+    removeEventListener('resize', resize);
+    if (canvas !== el) return;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    last = 0;
+    parts = [];
+    canvas = ctx = null;
+  };
 }
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -152,7 +160,7 @@ function step(t: number) {
     if (p.life < 0) continue;
     const k = dt * 60;
     p.vy += p.g * k;
-    p.vx *= 0.985;
+    p.vx *= Math.pow(0.985, k);
     p.x += p.vx * k;
     p.y += p.vy * k;
     p.rot += p.vr * k;

@@ -12,17 +12,17 @@ export const PRESETS: Preset[] = [
   { id: 'morning', text: '早安', emoji: '☀️', effect: 'sun' },
   { id: 'eat', text: '今晚吃什么', emoji: '🍜', effect: 'bubbles' },
   { id: 'water', text: '喝水啦', emoji: '💧', effect: 'ripple' },
-  { id: 'cheer', text: '加油，你最棒', emoji: '✨', effect: 'sparkle' },
+  { id: 'cheer', text: '慢慢来，我在', emoji: '✨', effect: 'sparkle' },
   { id: 'home', text: '到家了', emoji: '🏠', effect: 'glow' },
   { id: 'kiss', text: '亲亲', emoji: '💋', effect: 'hearts' },
-  { id: 'sorry', text: '别生气啦', emoji: '🥺', effect: 'rain' },
-  { id: 'busy', text: '在忙，晚点找你', emoji: '⏳', effect: 'glow' },
-  { id: 'call', text: '方便打电话吗', emoji: '📞', effect: 'ripple' },
+  { id: 'sorry', text: '刚才那句，我说重了', emoji: '🥺', effect: 'rain' },
+  { id: 'busy', text: '手头有点事，忙完找你', emoji: '⏳', effect: 'glow' },
+  { id: 'call', text: '想听你说说话，方便吗？', emoji: '📞', effect: 'ripple' },
 ];
 
 export const KNOT_THOUGHT: Preset = { id: 'knot', text: '念了你一下', emoji: '🪢', effect: 'knot' };
 
-export const ECHOES = ['收到啦 😘', '马上就做', '我也想你', '好哒', '抱住', '么么', '晚点回你', '❤️'];
+export const ECHOES = ['知道啦', '这就去', '我也想你', '我在呢', '抱住', '路上慢点', '晚点回你', '❤️'];
 
 export const STATUSES = [
   { emoji: '💼', status: '在忙' },
@@ -41,17 +41,17 @@ export const AVATARS = ['🐱', '🐰', '🐻', '🦊', '🐼', '🐧', '🐨', 
 export const COLORS = ['#ff5d7a', '#ff8a5b', '#ffb547', '#7ad7a8', '#5bc8ff', '#8b7bff', '#d77bff', '#ff7bc4'];
 
 const INSPIRE: [RegExp, string[]][] = [
-  [/水/, ['今天也要水灵灵的 💧', '喝口水，顺便想我一下', '多喝水不是敷衍，是真的心疼你', '杯子空了吗？续上～']],
-  [/睡|晚安|休息/, ['手机放下，梦里见 🌙', '早点睡，明天还要好看', '熬夜的话，我会心疼的', '今天辛苦了，晚安']],
-  [/药|维生素/, ['按时吃药，乖 💊', '药吃了吗？吃完告诉我', '身体最重要，记得吃药']],
-  [/饭|吃/, ['好好吃饭，不许凑合 🍚', '饿了吧？去吃点好的', '吃饱了才有力气想我']],
-  [/运动|健身|跑|走/, ['动起来！你今天也很棒 🏃', '站起来活动一下，腰会感谢你', '出点汗，心情会变好']],
-  [/伞|雨/, ['今天可能下雨，带把伞 ☔', '别淋雨，我会担心', '伞带了吗？']],
+  [/水/, ['手里的事先放一放，喝口水。', '杯子空了的话，再去倒一点。', '站起来接杯水，顺便歇会儿。']],
+  [/睡|晚安|休息/, ['剩下的事，明天再算。', '今天就忙到这儿吧。', '我先睡了。你也早点。']],
+  [/药|维生素/, ['到吃药的时间了。', '记得拿今天那一格。', '吃过的话，点个「知道啦」。']],
+  [/饭|吃/, ['忙完这段，去吃点热的。', '吃饭了吗？还没吃就先去。', '先吃饭，事儿等一下。']],
+  [/运动|健身|跑|走/, ['坐久了，起来走两步。', '有空下楼走一圈。', '鞋穿好了就出门，不赶时间。']],
+  [/伞|雨/, ['出门看一眼，伞在门边。', '包里塞把伞，拿着总没坏处。', '走慢点，路滑。']],
   [/生日/, ['生日快乐！今天你最大 🎂', '又长大一岁，也更可爱了']],
   [/纪念|周年/, ['又一年，还是你 💞', '谢谢你，一直在']],
-  [/会|面试|考试|汇报/, ['深呼吸，你可以的 ✨', '稳稳的，我在等你好消息', '加油，结束了奖励你']],
+  [/会|面试|考试|汇报/, ['先喝口水，慢慢说。', '结束了给我发个消息，不急。', '东西带齐了就好。']],
 ];
-const GENERIC = ['记得哦，我会一直提醒你 🔔', '别忘了，爱你', '小事也要好好记得', '这件事交给念念，你只管安心'];
+const GENERIC = ['怕你忙忘了，给你留个提醒。', '手上有空的时候，记得看看。', '做完告诉我一声。'];
 
 export function inspire(title: string, seed = Date.now()): string {
   const list = INSPIRE.find(([re]) => re.test(title))?.[1] ?? GENERIC;

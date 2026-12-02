@@ -2,14 +2,16 @@
  * End-to-end: two people, three devices, real Go relay. Run with
  *   NIAN_SERVER_BIN=/path/to/nian-server npx vitest run src/core/engine.e2e.test.ts
  */
+import 'fake-indexeddb/auto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { random } from './bytes';
-import { Engine } from './engine';
-import { memoryKV, SealedKV } from './kv';
+import { Engine, type NativeItem } from './engine';
+import { idbKV, memoryKV, SealedKV } from './kv';
+import { openLocalEngine } from './startup';
 import type { Alert } from './types';
 
 const BIN = process.env.NIAN_SERVER_BIN;
@@ -61,6 +63,53 @@ describe.skipIf(!BIN && !process.env.NIAN_SERVER_URL)('e2e', () => {
     }
   });
   afterAll(() => proc?.kill());
+
+  it('keeps a new profile and session across restarts', async () => {
+    const key = random(32);
+    const platform = { kind: 'test', deviceName: () => 'Restart test' } as const;
+    const first = await openLocalEngine(idbKV('first-launch-e2e'), key.slice(), platform);
+    await first.checkServer(URL);
+    await first.setServer(URL);
+    await first.createIdentity({ name: '小满', avatar: '🐱', color: '#ff5d7a' });
+
+    const next = await openLocalEngine(idbKV('first-launch-e2e'), key.slice(), platform);
+    expect(next.me?.profile.name).toBe('小满');
+    expect(next.me?.pid).toBe(first.me?.pid);
+    expect(next.session.server).toBe(URL);
+    try {
+      next.start();
+      await until(() => next.status === 'online');
+    } finally {
+      next.stop();
+    }
+  });
+
+  it('keeps native reminder times in step with advance alerts, snoozes and pauses', async () => {
+    let scheduled: NativeItem[] = [];
+    const e = await Engine.open(new SealedKV(memoryKV(), random(32)), {
+      kind: 'test',
+      deviceName: () => 'Native scheduler test',
+      scheduleNative: async (items) => { scheduled = items; },
+    });
+    await e.setServer(URL);
+    await e.createIdentity({ name: '小满', avatar: '🐱', color: '#ff5d7a' });
+    const at = Date.now() + 3_600_000;
+    const r = await e.put('reminder', null, { title: '带伞', emoji: '☔', targets: [e.me!.pid], schedule: { type: 'once', at }, pre: [15] });
+    try {
+      await until(() => scheduled.length === 2);
+      expect(scheduled.map((item) => [item.at, item.occ, item.key])).toEqual([
+        [at - 900_000, at, `r:${r.id}:${at}:15`],
+        [at, at, `r:${r.id}:${at}:0`],
+      ]);
+      const snooze = (await e.reminderAction(r.id, at, 'snooze'))!;
+      await until(() => scheduled.length === 1);
+      expect(scheduled[0]).toMatchObject({ at: snooze.data.until, occ: at, key: `s:${snooze.id}` });
+      await e.put('reminder', null, { ...r.data, paused: true }, r.id);
+      await until(() => scheduled.length === 0);
+    } finally {
+      e.stop();
+    }
+  });
 
   it('pairs, messages, links devices, revokes and recovers', async () => {
     const alice = await engine('Alice-PC');

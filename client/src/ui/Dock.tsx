@@ -29,6 +29,7 @@ interface DockBridge {
   onAlert(cb: (a: Alert) => void): void;
   onAbsorb(cb: () => void): void;
   onRetract(cb: () => void): void;
+  onPointer?(cb: (point: { x: number; y: number }) => void): () => void;
   action(a: IslandAction): void;
   cmd(c: Command): void;
   hit(on: boolean): void;
@@ -407,9 +408,11 @@ export function DockApp() {
     };
     const move = (e: MouseEvent) => !dragging.current && set(!!(e.target as Element | null)?.closest?.('[data-hit]'));
     const leave = () => !dragging.current && set(false);
+    const off = bridge()?.onPointer?.(({ x, y }) => !dragging.current && set(!!document.elementFromPoint(x, y)?.closest('[data-hit]')));
     addEventListener('mousemove', move);
     document.addEventListener('mouseleave', leave);
     return () => {
+      off?.();
       removeEventListener('mousemove', move);
       document.removeEventListener('mouseleave', leave);
     };

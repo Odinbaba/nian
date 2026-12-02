@@ -163,9 +163,18 @@
   };
   let drawn = reduce ? 1 : 0;
   const beads = [];
-  const runBead = (s, dur = 1700) => new Promise((done) => beads.push({ side: s, t0: performance.now(), dur, done }));
+  let tieFrame = 0;
+  let heroVisible = true;
+  const wakeTie = () => {
+    if (!tieFrame && !document.hidden) tieFrame = requestAnimationFrame(frame);
+  };
+  const runBead = (s, dur = 1700) => new Promise((done) => {
+    beads.push({ side: s, t0: performance.now(), dur, done });
+    wakeTie();
+  });
   const frame = (now) => {
-    if (scrollY > H + 50 && !beads.length && drawn >= 1) return requestAnimationFrame(frame);
+    tieFrame = 0;
+    if (!heroVisible && !beads.length && drawn >= 1) return;
     layoutTie();
     const t = now / 1000;
     const map = knotMap(now);
@@ -187,8 +196,14 @@
         b.done();
       }
     }
-    requestAnimationFrame(frame);
+    if ((!reduce && heroVisible) || beads.length || drawn < 1) wakeTie();
   };
+  new IntersectionObserver(([entry]) => {
+    heroVisible = entry.isIntersecting;
+    if (heroVisible) wakeTie();
+  }).observe(hero);
+  addEventListener('resize', wakeTie, { passive: true });
+  document.addEventListener('visibilitychange', wakeTie);
 
   const knotCenter = () => {
     const r = knot.getBoundingClientRect();
@@ -203,7 +218,7 @@
 
   const intro = async () => {
     layoutTie();
-    requestAnimationFrame(frame);
+    wakeTie();
     if (reduce) {
       body.classList.add('tied', 'ready');
       return;
@@ -272,7 +287,7 @@
       pulse();
       const [x, y] = knotCenter();
       fx.burst(x, y, 1.15);
-      say('这一下，会落在 TA 的屏幕上');
+      say('松开了。正式使用时，对方会收到一念。');
       label.textContent = '再念一下';
       busy = false;
     };
@@ -290,7 +305,7 @@
       t0 = 0;
       btn.classList.remove('on');
       set(0);
-      if (short) say('按住它，别松手');
+      if (short) say('再按久一点，等圆环合上。');
     };
     btn.addEventListener('pointerdown', down);
     btn.addEventListener('pointerup', up);
@@ -502,15 +517,38 @@
   })();
 
   // ------------------------------------------------------------------ download metadata
+  function recommend() {
+    const ua = navigator.userAgent;
+    const appleMobile = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    if (appleMobile) {
+      $('#cta').textContent = '查看设备支持';
+      return;
+    }
+    const platform = /Android/i.test(ua) ? ['apk', 'Android'] :
+      /Windows/i.test(ua) ? ['exe', 'Windows'] : /Macintosh/i.test(ua) ? ['mac', 'macOS'] :
+        /Linux.*(?:aarch64|arm64)/i.test(ua) ? ['linux-arm64', 'Linux'] :
+          /Linux.*(?:x86_64|amd64)/i.test(ua) ? ['linux-x64', 'Linux'] : null;
+    const card = platform && document.getElementById('dl-' + platform[0]);
+    if (!card?.getAttribute('href') || card.hidden) return;
+    card.classList.add('suggest');
+    $('#cta').textContent = '下载 ' + platform[1] + ' 版';
+    $('#cta').href = card.href;
+  }
+
   (async () => {
     const list = $('#sha-list');
+    const status = $('#download-status');
     try {
-      const r = await (await fetch('download/release.json', { cache: 'no-store' })).json();
+      const response = await fetch('download/release.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Download manifest unavailable');
+      const r = await response.json();
       list.textContent = '';
       for (const [k, f] of Object.entries(r.files || {})) {
+        if (!f || !/^Nian-[\w.-]+\.(apk|exe|AppImage|deb|dmg)$/.test(f.name) || !/^[a-f0-9]{64}$/i.test(f.sha256)) continue;
         const card = document.getElementById('dl-' + k);
         if (card) {
           card.href = 'download/' + f.name;
+          card.hidden = false;
           const small = $('small', card);
           if (small && f.size) small.textContent += ' · ' + (f.size / 1048576).toFixed(f.size > 50 * 1048576 ? 0 : 1) + ' MB';
         }
@@ -520,22 +558,13 @@
           list.appendChild(li);
         }
       }
+      if (!list.children.length) throw new Error('Download manifest is empty');
+      status.hidden = true;
     } catch {
-      list.innerHTML = '<li>见 SHA256SUMS.txt</li>';
+      list.textContent = '暂时无法读取校验值。下载前请核对 SHA256SUMS.txt。';
+      status.textContent = '暂时没拿到下载列表，请刷新页面再试。';
     }
-  })();
-  (() => {
-    const ua = navigator.userAgent;
-    const id = /Android/i.test(ua) ? 'dl-apk' : /Windows/i.test(ua) ? 'dl-exe' : null;
-    const card = id && document.getElementById(id);
-    if (!card) return;
-    card.classList.add('suggest');
-    // The main button downloads the right build directly; other platforms stay one click away.
-    const cta = $('#cta');
-    cta.textContent = id === 'dl-apk' ? '下载 Android 版' : '下载 Windows 版';
-    const sync = () => (cta.href = card.href);
-    sync();
-    new MutationObserver(sync).observe(card, { attributes: true, attributeFilter: ['href'] });
+    recommend();
   })();
   $('#verify-link').addEventListener('click', () => ($('#verify').open = true));
 

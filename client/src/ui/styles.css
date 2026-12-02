@@ -1,5 +1,15 @@
 @import '@fontsource-variable/fraunces/index.css';
 
+.boot-error {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bottom) + 24px);
+}
+.boot-error .card { max-width: 440px; padding: 28px; }
+.boot-error .btn { margin-top: 18px; }
+.setup-error { color: var(--rose); margin: 0 0 12px; }
+
 :root {
   --bg: #08070c;
   --bg-2: #0f0c15;

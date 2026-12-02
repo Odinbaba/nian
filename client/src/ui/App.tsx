@@ -122,7 +122,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       }
       if (engine.settings.sound) chime(a.kind === 'reminder' ? 'reminder' : 'thought');
       if (engine.settings.haptics) platform.haptic(a.kind === 'reminder' ? 'heavy' : 'medium');
-      if (engine.settings.islandEnabled !== false && !DEMO && (await platform.external(a))) return;
+      if (!DEMO && (await platform.external(a).catch(() => false))) return;
       setQueue((q) => [...q.filter((x) => x.key !== a.key), a].slice(-8));
     };
     engine.addEventListener('alert', h);
@@ -132,7 +132,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       if (cmd.type === 'mute') {
         const min = Number(cmd.arg ?? 60);
         void engine.updateSettings({ mutedUntil: min > 0 ? Date.now() + min * 60e3 : 0 });
-        toast(min > 0 ? `勿扰 ${min} 分钟 · 念会静静收着` : '已结束勿扰');
+        toast(min > 0 ? `勿扰 ${min} 分钟。消息照常收取。` : '已结束勿扰');
       }
       if (cmd.type === 'quick' && engine.primary) {
         const p = cmd.arg === 'knot' ? KNOT_THOUGHT : PRESETS.find((x) => x.id === cmd.arg);
@@ -165,6 +165,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       if (document.visibilityState === 'visible') {
         engine.poke();
         void engine.tick();
+        engine.syncNative();
       }
     };
     addEventListener('online', poke);
@@ -174,6 +175,11 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       document.removeEventListener('visibilitychange', vis);
     };
   }, [engine, onboarding]);
+
+  const finishSetup = () => {
+    setOnboarding(false);
+    if (platform.kind === 'android') void platform.enableNotifications?.();
+  };
 
   useEffect(() => {
     if (tab === 'moments') setUnseen(0);
@@ -215,7 +221,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
 
   let body: ReactNode;
   if (engine.revoked) body = <Revoked engine={engine} />;
-  else if (onboarding || !engine.me) body = <Onboarding onFinish={() => setOnboarding(false)} />;
+  else if (onboarding || !engine.me) body = <Onboarding onFinish={finishSetup} />;
   else {
     const Page = { home: Home, remind: Reminders, moments: Moments, us: Us }[tab] ?? Home;
     body = (
@@ -249,7 +255,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
             </motion.div>
           </AnimatePresence>
         </main>
-        <nav className="tabbar">
+        <nav className="tabbar" aria-label="主导航">
           {TABS.map((t) => (
             <button key={t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => {
               setTab(t.id);

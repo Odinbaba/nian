@@ -1,0 +1,109 @@
+name: Native builds
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: client/package-lock.json }
+      - run: npm ci && npm run build
+      - run: npx electron-builder --mac --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - run: lipo -verify_arch arm64 x86_64 release/mac-universal/*.app/Contents/MacOS/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-DMG-ci-not-for-distribution
+          path: client/release/*.dmg
+          if-no-files-found: error
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: client/package-lock.json }
+      - run: npm ci && npm run cap:sync:ios
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - name: Build for iPhone Simulator
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/nian-ios" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Launch and reopen on iPhone Simulator
+        timeout-minutes: 8
+        run: |
+          device=$(xcrun simctl list --json devices available | node -pe '
+            const devices = JSON.parse(require("node:fs").readFileSync(0, "utf8")).devices;
+            const phone = Object.keys(devices).filter(k => k.includes(".iOS-"))
+              .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+              .flatMap(k => devices[k]).find(d => d.name.startsWith("iPhone"));
+            if (!phone) throw new Error("No iPhone simulator available");
+            phone.udid;
+          ')
+          xcrun simctl bootstatus "$device" -b
+          product="$RUNNER_TEMP/nian-ios/Build/Products/Debug-iphonesimulator/App.app"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$product/Info.plist")
+          xcrun simctl install "$device" "$product"
+          launch() {
+            local result pid
+            result=$(xcrun simctl launch "$device" "$bundle")
+            pid=${result##*: }
+            [[ "$pid" =~ ^[0-9]+$ ]]
+            sleep 5
+            kill -0 "$pid"
+          }
+          launch
+          xcrun simctl terminate "$device" "$bundle"
+          launch
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/ios-simulator.png"
+      - name: Archive the simulator app
+        run: tar -czf "$RUNNER_TEMP/ios-simulator.tar.gz" -C "$RUNNER_TEMP/nian-ios/Build/Products/Debug-iphonesimulator" App.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iOS-simulator-only
+          path: |
+            ${{ runner.temp }}/ios-simulator.tar.gz
+            ${{ runner.temp }}/ios-simulator.png
+          if-no-files-found: error
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64, deb: amd64, appimage: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64, deb: arm64, appimage: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: client/package-lock.json }
+      - run: npm ci && npm run dist:linux
+      - run: |
+          version=$(node -p 'require("./package.json").version')
+          test "$(dpkg-deb -f "release/Nian-linux-$version-${{ matrix.deb }}.deb" Architecture)" = "${{ matrix.deb }}"
+          test -s "release/Nian-linux-$version-${{ matrix.appimage }}.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux-${{ matrix.arch }}
+          path: |
+            client/release/*.AppImage
+            client/release/*.deb
+          if-no-files-found: error

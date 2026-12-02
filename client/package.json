@@ -1,8 +1,9 @@
 {
   "name": "nian",
   "productName": "念念",
-  "version": "1.1.1",
-  "description": "念念 Nian — 端到端后量子加密的亲密提醒与心意传递",
+  "desktopName": "app.nian.desktop.desktop",
+  "version": "1.2.0",
+  "description": "念念 Nian：端到端加密的来信与提醒",
   "author": "Nian Contributors",
   "license": "MIT",
   "private": true,
@@ -16,16 +17,22 @@
     "typecheck": "tsc --noEmit -p .",
     "electron": "electron .",
     "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
     "cap:sync": "npm run build && cap sync android",
+    "cap:sync:ios": "npm run build && cap sync ios",
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.6.2",
     "@capacitor/app": "8.1.2",
     "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5",
     "@capacitor/haptics": "8.0.2",
+    "@capacitor/ios": "8.6.2",
     "@capacitor/keyboard": "8.0.6",
     "@capacitor/local-notifications": "8.3.1",
+    "@capacitor/share": "8.0.3",
     "@capacitor/status-bar": "8.0.4",
     "@fontsource-variable/fraunces": "5.3.0",
     "@noble/ciphers": "2.4.0",
@@ -40,6 +47,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "8.6.2",
+    "@resvg/resvg-js": "2.6.2",
+    "@types/node": "26.6.6",
     "@types/qrcode": "1.5.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
@@ -47,9 +56,8 @@
     "electron": "45.4.1",
     "electron-builder": "26.18.1",
     "fake-indexeddb": "6.2.8",
-    "@resvg/resvg-js": "2.6.2",
     "png-to-ico": "3.0.2",
-    "@types/node": "26.6.6",
+    "pngjs": "7.0.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.1"
@@ -116,6 +124,29 @@
     },
     "portable": {
       "artifactName": "Nian-Portable-${version}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.lifestyle",
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "icon": "electron/icons/icon.png",
+      "artifactName": "Nian-mac-${version}-${arch}.${ext}",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "扫描念念的结绳码，用于配对或关联设备。"
+      }
+    },
+    "linux": {
+      "category": "Utility",
+      "icon": "electron/icons/icon.png",
+      "target": ["AppImage", "deb"],
+      "artifactName": "Nian-linux-${version}-${arch}.${ext}",
+      "syncDesktopName": true,
+      "executableName": "nian"
+    },
+    "deb": {
+      "maintainer": "Nian Contributors <111355924+Odinbaba@users.noreply.github.com>",
+      "artifactName": "Nian-linux-${version}-${arch}.${ext}"
     }
   }
 }
