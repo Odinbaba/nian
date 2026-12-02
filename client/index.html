@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="night">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' https: wss: http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#08070c" />
+    <link rel="icon" href="./icon.svg" />
+    <title>念念</title>
+    <style>
+      html,body{margin:0;height:100%;background:#08070c}
+      #boot{position:fixed;inset:0;display:grid;place-items:center}
+      #boot i{width:56px;height:56px;border-radius:50%;background:radial-gradient(circle,#ff5d7a 0,#ff5d7a00 70%);animation:b 1.4s ease-in-out infinite}
+      @keyframes b{50%{transform:scale(.6);opacity:.4}}
+      body.island-body,html:has(body.island-body){background:transparent}
+    </style>
+  </head>
+  <body>
+    <div id="boot"><i></i></div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

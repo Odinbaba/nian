@@ -1,0 +1,25 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26', cache-dependency-path: server/go.sum }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: client/package-lock.json }
+      - run: go vet ./... && go test ./...
+        working-directory: server
+      - run: go build -o /tmp/nian-server .
+        working-directory: server
+      - run: npm ci
+        working-directory: client
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: npx tsc --noEmit -p . && npx vitest run && npx vite build
+        working-directory: client
+        env: { NIAN_SERVER_BIN: /tmp/nian-server }

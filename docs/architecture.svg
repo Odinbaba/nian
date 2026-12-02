@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#3c4043" /></marker>
+    <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#c2334d" /></marker>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fbf1e6" /><line x1="0" y1="0" x2="0" y2="6" stroke="#efd9bf" stroke-width="2" /></pattern>
+    <style>
+      .t { font-size: 13px; font-weight: 700; fill: #202124; }
+      .lab { font-size: 17px; font-weight: 700; fill: #202124; }
+      .h { font-size: 12px; font-weight: 700; fill: #202124; }
+      .b { font-size: 11px; fill: #3c4043; }
+      .s { font-size: 10px; fill: #5f6368; }
+      .i { font-size: 10.5px; fill: #5f6368; font-style: italic; }
+      .acc { fill: #c2334d; }
+      .box { fill: #ffffff; stroke: #3c4043; stroke-width: 1; }
+      .layer { fill: #f4f5f7; stroke: #c4c7cc; stroke-width: 0.8; }
+      .core { fill: #fbecee; stroke: #d98a98; stroke-width: 0.8; }
+      .ln { stroke: #3c4043; stroke-width: 1; fill: none; }
+      .lr { stroke: #c2334d; stroke-width: 1.2; fill: none; }
+      .dash { stroke-dasharray: 4 3; }
+      .life { stroke: #9aa0a6; stroke-width: 0.8; stroke-dasharray: 3 3; }
+      .seg { stroke: #ffffff; stroke-width: 1.5; }
+      .halo text { paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="880" fill="#ffffff" />
+
+  <!-- ============================================================ a: system -->
+  <text class="lab" x="28" y="42">a</text>
+  <text class="t" x="48" y="41">System overview</text>
+  <text class="s" x="48" y="56">Everything that leaves a device is sealed for a specific recipient device.</text>
+
+  <!-- out-of-band code -->
+  <path class="lr dash" d="M220 94 C 380 76, 820 76, 980 94" marker-start="url(#ahr)" marker-end="url(#ahr)" />
+  <text class="b acc" x="600" y="73" text-anchor="middle">8-digit pairing code, spoken or scanned — never sent in full to the relay</text>
+
+  <!-- device A -->
+  <rect class="box" x="60" y="96" width="320" height="230" rx="4" />
+  <text class="h" x="76" y="118">Your devices</text>
+  <text class="s" x="364" y="118" text-anchor="end">Windows · Android</text>
+  <rect class="layer" x="76" y="128" width="288" height="38" rx="3" />
+  <text class="b" x="88" y="146">Interface</text><text class="s" x="88" y="159">React 19 · Motion · particle canvas</text>
+  <rect class="core" x="76" y="172" width="288" height="50" rx="3" />
+  <text class="b" x="88" y="191" font-weight="700">Engine — KNOT</text><text class="s" x="88" y="205">CPace pairing · X-Wing envelopes · Ed25519 rosters</text><text class="s" x="88" y="217">LWW records · local reminder scheduler</text>
+  <rect class="layer" x="76" y="228" width="288" height="38" rx="3" />
+  <text class="b" x="88" y="246">Sealed store</text><text class="s" x="88" y="259">XChaCha20-Poly1305 · key in DPAPI / Android Keystore</text>
+  <rect x="76" y="276" width="288" height="38" rx="3" fill="#ffffff" stroke="#9aa0a6" stroke-width="0.8" stroke-dasharray="3 2" />
+  <text class="b" x="88" y="294">Corner companion (desktop)</text><text class="s" x="88" y="307">sandboxed window · display snapshot only, no keys</text>
+
+  <!-- relay -->
+  <rect class="box" x="470" y="130" width="260" height="164" rx="4" />
+  <text class="h" x="486" y="152">Relay</text>
+  <text class="s" x="714" y="152" text-anchor="end">Go · SQLite · ≤ 64 MB</text>
+  <line x1="486" y1="161" x2="714" y2="161" stroke="#e1e3e6" />
+  <g class="b">
+    <text x="486" y="180">· identity &amp; device public keys</text>
+    <text x="486" y="198">· IK-signed device rosters</text>
+    <text x="486" y="216">· signed &amp; one-time prekeys</text>
+    <text x="486" y="234">· ciphertext queue, deleted on ack, ≤ 21 d</text>
+    <text x="486" y="252">· CPace mailboxes, 10 min, single use</text>
+    <text x="486" y="270">· recovery blobs (Argon2id-sealed)</text>
+  </g>
+  <text class="i" x="600" y="314" text-anchor="middle">No names, no content, no reminder times, no IP logs.</text>
+
+  <!-- device B -->
+  <rect class="box" x="820" y="96" width="320" height="230" rx="4" />
+  <text class="h" x="836" y="118">Partner's devices</text>
+  <text class="s" x="1124" y="118" text-anchor="end">each device addressed separately</text>
+  <rect class="layer" x="836" y="128" width="288" height="38" rx="3" />
+  <text class="b" x="848" y="146">Interface</text><text class="s" x="848" y="159">alerts, islands, corner cards</text>
+  <rect class="core" x="836" y="172" width="288" height="50" rx="3" />
+  <text class="b" x="848" y="191" font-weight="700">Engine — KNOT</text><text class="s" x="848" y="205">verifies roster → device key → envelope signature</text><text class="s" x="848" y="217">reminders fire locally, on time, offline</text>
+  <rect class="layer" x="836" y="228" width="288" height="38" rx="3" />
+  <text class="b" x="848" y="246">Sealed store</text><text class="s" x="848" y="259">records, prekeys, session</text>
+  <rect class="layer" x="836" y="276" width="288" height="38" rx="3" />
+  <text class="b" x="848" y="294">Background watcher (Android)</text><text class="s" x="848" y="307">sees message ids only, never ciphertext</text>
+
+  <!-- links -->
+  <line class="ln" x1="384" y1="197" x2="466" y2="197" marker-start="url(#ah)" marker-end="url(#ah)" />
+  <text class="s" x="425" y="189" text-anchor="middle">HTTPS · WSS</text>
+  <text class="s acc" x="425" y="212" text-anchor="middle">ciphertext</text>
+  <line class="ln" x1="734" y1="197" x2="816" y2="197" marker-start="url(#ah)" marker-end="url(#ah)" />
+  <text class="s" x="775" y="189" text-anchor="middle">HTTPS · WSS</text>
+  <text class="s acc" x="775" y="212" text-anchor="middle">ciphertext</text>
+
+  <!-- ============================================================ b: envelope -->
+  <text class="lab" x="28" y="376">b</text>
+  <text class="t" x="48" y="375">Envelope, one per recipient device</text>
+  <text class="s" x="48" y="390">Byte widths are schematic; sizes in bytes.</text>
+
+  <g transform="translate(60 408)">
+    <rect class="seg" x="0" y="0" width="34" height="34" fill="#e8eaed" />
+    <rect class="seg" x="34" y="0" width="30" height="34" fill="#e8eaed" />
+    <rect class="seg" x="64" y="0" width="70" height="34" fill="#e8eaed" />
+    <rect class="seg" x="134" y="0" width="70" height="34" fill="#e8eaed" />
+    <rect class="seg" x="204" y="0" width="40" height="34" fill="#e8eaed" />
+    <rect class="seg" x="244" y="0" width="300" height="34" fill="#f7dbe0" />
+    <rect class="seg" x="544" y="0" width="60" height="34" fill="#fbe5cf" />
+    <rect class="seg" x="604" y="0" width="380" height="34" fill="url(#hatch)" />
+    <rect class="seg" x="984" y="0" width="96" height="34" fill="#dfe4ee" />
+    <rect x="0" y="0" width="1080" height="34" fill="none" stroke="#3c4043" stroke-width="1" />
+    <g class="b" text-anchor="middle">
+      <text x="17" y="21">N1</text>
+      <text x="49" y="21">flg</text>
+      <text x="99" y="21">sender</text>
+      <text x="169" y="21">recipient</text>
+      <text x="224" y="21">kid</text>
+      <text x="394" y="21" font-weight="700">X-Wing ciphertext</text>
+      <text x="574" y="21">nonce</text>
+      <text x="794" y="21" font-weight="700">sealed record</text>
+      <text x="1032" y="21">signature</text>
+    </g>
+    <g class="s" text-anchor="middle">
+      <text x="17" y="50">2</text>
+      <text x="49" y="50">1</text>
+      <text x="99" y="50">16</text>
+      <text x="169" y="50">16</text>
+      <text x="224" y="50">4</text>
+      <text x="394" y="50">1120</text>
+      <text x="574" y="50">24</text>
+      <text x="794" y="50">padded to 256 B · 1 · 4 · 16 · 64 KiB buckets</text>
+      <text x="1032" y="50">64</text>
+    </g>
+    <!-- brackets -->
+    <path class="ln" d="M0 62 v6 h244 v-6" /><text class="s" x="122" y="82" text-anchor="middle">header, bound as associated data</text>
+    <path class="lr" d="M246 62 v6 h296 v-6" /><text class="s acc" x="394" y="82" text-anchor="middle">ML-KEM-768 + X25519 → HKDF-SHA256</text>
+    <path class="ln" d="M546 62 v6 h436 v-6" /><text class="s" x="764" y="82" text-anchor="middle">XChaCha20-Poly1305 under the derived key</text>
+    <path class="ln" d="M986 62 v6 h94 v-6" /><text class="s" x="1033" y="82" text-anchor="middle">Ed25519, device key</text>
+  </g>
+
+  <!-- ============================================================ c: pairing -->
+  <text class="lab" x="28" y="540">c</text>
+  <text class="t" x="48" y="539">Pairing: CPace over a one-time mailbox</text>
+
+  <g class="halo">
+    <rect class="box" x="70" y="556" width="80" height="24" rx="3" /><text class="h" x="110" y="572" text-anchor="middle">Alice</text>
+    <rect class="box" x="262" y="556" width="96" height="24" rx="3" /><text class="h" x="310" y="572" text-anchor="middle">Mailbox</text>
+    <rect class="box" x="470" y="556" width="80" height="24" rx="3" /><text class="h" x="510" y="572" text-anchor="middle">Bob</text>
+    <line class="life" x1="110" y1="580" x2="110" y2="850" />
+    <line class="life" x1="310" y1="580" x2="310" y2="850" />
+    <line class="life" x1="510" y1="580" x2="510" y2="850" />
+
+    <line class="ln" x1="110" y1="604" x2="306" y2="604" marker-end="url(#ah)" /><text class="s" x="208" y="598" text-anchor="middle">open()</text>
+    <line class="ln dash" x1="310" y1="624" x2="114" y2="624" marker-end="url(#ah)" /><text class="s" x="208" y="619" text-anchor="middle">nameplate 47</text>
+
+    <path class="lr dash" d="M110 650 C 250 640, 370 640, 506 650" marker-end="url(#ahr)" /><text class="s acc" x="310" y="636" text-anchor="middle">47 · 362915 (out of band)</text>
+
+    <line class="ln" x1="510" y1="676" x2="314" y2="676" marker-end="url(#ah)" /><text class="s" x="412" y="670" text-anchor="middle">join(47)</text>
+    <text class="i" x="316" y="692">nameplate burned</text>
+
+    <line class="ln" x1="110" y1="714" x2="506" y2="714" marker-end="url(#ah)" /><text class="s" x="208" y="708" text-anchor="middle">Ya = CPace share</text>
+    <line class="ln" x1="510" y1="738" x2="114" y2="738" marker-end="url(#ah)" /><text class="s" x="412" y="732" text-anchor="middle">Yb</text>
+
+    <rect x="80" y="752" width="60" height="22" rx="3" fill="#fbecee" stroke="#d98a98" stroke-width="0.8" /><text class="s" x="110" y="767" text-anchor="middle">ISK, SAS</text>
+    <rect x="480" y="752" width="60" height="22" rx="3" fill="#fbecee" stroke="#d98a98" stroke-width="0.8" /><text class="s" x="510" y="767" text-anchor="middle">ISK, SAS</text>
+    <text class="i" x="310" y="767" text-anchor="middle">compare four symbols</text>
+
+    <line x1="110" y1="796" x2="510" y2="796" stroke="#c2334d" stroke-width="1" />
+    <line x1="110" y1="800" x2="510" y2="800" stroke="#c2334d" stroke-width="1" />
+    <text class="s acc" x="310" y="790" text-anchor="middle">AEAD channel keyed by ISK</text>
+    <text class="s" x="310" y="818" text-anchor="middle">identity keys + signed rosters exchanged and pinned;</text>
+    <text class="s" x="310" y="831" text-anchor="middle">a wrong guess aborts and burns the code (one try in 10⁶)</text>
+  </g>
+
+  <!-- ============================================================ d: keys -->
+  <text class="lab" x="612" y="540">d</text>
+  <text class="t" x="632" y="539">Keys and forward secrecy</text>
+
+  <g>
+    <rect class="core" x="808" y="560" width="180" height="40" rx="3" />
+    <text class="b" x="898" y="577" text-anchor="middle" font-weight="700">IK — identity key</text>
+    <text class="s" x="898" y="591" text-anchor="middle">Ed25519 · pid = SHA-256(IK)[:16]</text>
+
+    <path class="ln" d="M898 600 V616 H700 V632" marker-end="url(#ah)" />
+    <path class="ln" d="M898 616 V632" marker-end="url(#ah)" />
+    <path class="ln" d="M898 616 H1096 V632" marker-end="url(#ah)" />
+    <text class="s" x="910" y="612">signs roster (versioned)</text>
+
+    <rect class="box" x="640" y="634" width="120" height="36" rx="3" /><text class="b" x="700" y="650" text-anchor="middle">DSK · laptop</text><text class="s" x="700" y="663" text-anchor="middle">Ed25519</text>
+    <rect class="box" x="838" y="634" width="120" height="36" rx="3" /><text class="b" x="898" y="650" text-anchor="middle">DSK · phone</text><text class="s" x="898" y="663" text-anchor="middle">Ed25519</text>
+    <rect class="box" x="1036" y="634" width="120" height="36" rx="3" fill="#ffffff" stroke-dasharray="3 2" /><text class="b" x="1096" y="650" text-anchor="middle">DSK · …</text><text class="s" x="1096" y="663" text-anchor="middle">up to 8 devices</text>
+
+    <path class="ln" d="M898 670 V686 H800 V700" marker-end="url(#ah)" />
+    <path class="ln" d="M898 686 H996 V700" marker-end="url(#ah)" />
+    <text class="s" x="910" y="682">signs</text>
+    <rect class="layer" x="730" y="702" width="140" height="40" rx="3" /><text class="b" x="800" y="719" text-anchor="middle">SPK · X-Wing</text><text class="s" x="800" y="733" text-anchor="middle">rotated every 24 h</text>
+    <rect class="layer" x="926" y="702" width="140" height="40" rx="3" /><text class="b" x="996" y="719" text-anchor="middle">OTK × 50 · X-Wing</text><text class="s" x="996" y="733" text-anchor="middle">single use, then erased</text>
+
+    <line x1="640" y1="766" x2="1156" y2="766" stroke="#e1e3e6" />
+    <text class="b" x="640" y="788">Recovery</text>
+    <text class="s" x="710" y="788">IK and bonds sealed under Argon2id(20-character code); the relay holds an opaque blob.</text>
+    <text class="b" x="640" y="808">Verification</text>
+    <text class="s" x="710" y="808">8-character safety code derived from both identity keys, compared in person.</text>
+    <text class="b" x="640" y="828">Limits</text>
+    <text class="s" x="710" y="828">no double ratchet yet; signatures are classical; sealed answers are a client convention.</text>
+  </g>
+</svg>

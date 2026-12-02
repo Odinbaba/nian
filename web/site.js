@@ -1,0 +1,541 @@
+(() => {
+  'use strict';
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const body = document.body;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  body.classList.add('js');
+
+  // ------------------------------------------------------------------ particles
+  const fx = (() => {
+    const cv = $('#fx');
+    const ctx = cv.getContext('2d');
+    let parts = [];
+    let raf = 0;
+    let dpr = 1;
+    const size = () => {
+      dpr = Math.min(2, devicePixelRatio || 1);
+      cv.width = innerWidth * dpr;
+      cv.height = innerHeight * dpr;
+    };
+    size();
+    addEventListener('resize', size);
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const pick = (a) => a[(Math.random() * a.length) | 0];
+    const ROSE = ['#ff4d73', '#ff7a8f', '#ffb3c1', '#ffd0d9'];
+    const GOLD = ['#ffe7a8', '#ffd36b', '#fff5d6', '#ffb36b'];
+    const heart = (s) => {
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.35);
+      ctx.bezierCurveTo(-s * 1.1, -s * 0.35, -s * 0.55, -s * 1.05, 0, -s * 0.45);
+      ctx.bezierCurveTo(s * 0.55, -s * 1.05, s * 1.1, -s * 0.35, 0, s * 0.35);
+      ctx.fill();
+    };
+    const star = (s) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.quadraticCurveTo(s * 0.18, -s * 0.18, s, 0);
+      ctx.quadraticCurveTo(s * 0.18, s * 0.18, 0, s);
+      ctx.quadraticCurveTo(-s * 0.18, s * 0.18, -s, 0);
+      ctx.quadraticCurveTo(-s * 0.18, -s * 0.18, 0, -s);
+      ctx.fill();
+    };
+    let last = 0;
+    const step = (t) => {
+      const dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016;
+      last = t;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      parts = parts.filter((p) => p.life < p.max);
+      for (const p of parts) {
+        p.life += dt;
+        if (p.life < 0) continue;
+        const k = dt * 60;
+        p.vy += p.g * k;
+        p.vx *= 0.985;
+        p.x += p.vx * k;
+        p.y += p.vy * k;
+        p.rot += p.vr * k;
+        if (p.grow) p.size += p.grow * k;
+        const a = 1 - p.life / p.max;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = Math.max(0, Math.min(1, a * 1.4));
+        ctx.fillStyle = ctx.strokeStyle = ctx.shadowColor = p.color;
+        ctx.shadowBlur = 10;
+        if (p.kind === 'heart') heart(p.size);
+        else if (p.kind === 'star') star(p.size);
+        else {
+          ctx.lineWidth = 1.4;
+          ctx.globalAlpha = a * 0.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (parts.length) raf = requestAnimationFrame(step);
+      else {
+        raf = 0;
+        last = 0;
+        ctx.clearRect(0, 0, innerWidth, innerHeight);
+      }
+    };
+    const add = (p) => {
+      parts.push(Object.assign({ vx: 0, vy: 0, g: 0, life: 0, max: 1.4, size: 8, rot: 0, vr: 0, color: '#fff' }, p));
+      if (!raf) raf = requestAnimationFrame(step);
+    };
+    return {
+      burst(x, y, power = 1, mood = 'rose') {
+        if (reduce) return;
+        const n = Math.round(30 * power);
+        for (let i = 0; i < n; i++) {
+          const a = rnd(-Math.PI, Math.PI * 0.05);
+          const s = rnd(2, 7.5) * power;
+          add({ kind: i % 3 ? 'heart' : 'star', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, g: 0.06, max: rnd(1.1, 2.1), size: rnd(5, 12) * Math.min(1.2, power + 0.2), rot: rnd(-0.4, 0.4), vr: rnd(-0.04, 0.04), color: pick(mood === 'gold' || i % 4 === 0 ? GOLD : ROSE) });
+        }
+        for (let i = 0; i < 2; i++) add({ kind: 'ring', x, y, life: -i * 0.15, max: 1, size: 8, grow: 2.6 * Math.min(1, power), color: i ? '#ffd0a0' : '#ff8aa0' });
+      },
+    };
+  })();
+
+  // ------------------------------------------------------------------ hero: two threads come in and tie the knot
+  const hero = $('.hero');
+  const tie = $('#tie');
+  const knot = $('#knot');
+  const mark = $('#mark');
+  const P = { lp: $('#tlp'), rp: $('#trp'), lg: $('#tlg'), rg: $('#trg'), lb: $('#tlb'), rb: $('#trb') };
+  for (const el of Object.values(P)) el.setAttribute('pathLength', '1');
+  for (const el of [P.lp, P.rp, P.lg, P.rg]) el.style.strokeDasharray = '1';
+  for (const el of [P.lb, P.rb]) {
+    el.style.strokeDasharray = '0.05 2';
+    el.style.strokeDashoffset = '0.05';
+  }
+  let W = 0;
+  let H = 0;
+  let ends = { L: [0, 0], R: [0, 0], C: [0, 0] };
+  const layoutTie = () => {
+    const hr = hero.getBoundingClientRect();
+    const kr = knot.getBoundingClientRect();
+    W = hr.width;
+    H = hr.height;
+    tie.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const sx = kr.width / 176;
+    const sy = kr.height / 186;
+    const map = (x, y) => [kr.left - hr.left + (x - 40) * sx, kr.top - hr.top + (y - 40) * sy];
+    ends = { L: map(80, 204), R: map(176, 204), C: map(128, 124) };
+  };
+  const thread = (side, t) => {
+    const [ex, ey] = side < 0 ? ends.L : ends.R;
+    const sx = side < 0 ? -30 : W + 30;
+    const sy = Math.min(H * 0.92, ey + H * 0.24);
+    const s1 = Math.sin(t * 0.8 + (side < 0 ? 0 : 2)) * 16;
+    const s2 = Math.cos(t * 0.6 + (side < 0 ? 1 : 3)) * 12;
+    const dx = ex - sx;
+    const c1 = [sx + dx * 0.34, sy - H * 0.3 + s1];
+    // Arrive along the knot's own tail direction so the join is seamless.
+    const L = H * 0.15 + s2;
+    const c2 = [ex + (side < 0 ? -0.6 : 0.6) * L, ey + 0.8 * L];
+    return `M${sx.toFixed(1)} ${sy.toFixed(1)} C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+  };
+  let drawn = reduce ? 1 : 0;
+  const beads = [];
+  const runBead = (side, dur = 1300) => new Promise((done) => beads.push({ side, t0: performance.now(), dur, done }));
+  const frame = (now) => {
+    if (scrollY > H + 50 && !beads.length) return requestAnimationFrame(frame);
+    layoutTie();
+    const t = reduce ? 0 : now / 1000;
+    const dl = thread(-1, t);
+    const dr = thread(1, t);
+    P.lp.setAttribute('d', dl);
+    P.lg.setAttribute('d', dl);
+    P.lb.setAttribute('d', dl);
+    P.rp.setAttribute('d', dr);
+    P.rg.setAttribute('d', dr);
+    P.rb.setAttribute('d', dr);
+    const off = String(1 - drawn);
+    P.lp.style.strokeDashoffset = P.lg.style.strokeDashoffset = P.rp.style.strokeDashoffset = P.rg.style.strokeDashoffset = off;
+    tie.style.opacity = drawn > 0.002 ? '1' : '0';
+    for (const b of beads.slice()) {
+      const k = Math.min(1, (now - b.t0) / b.dur);
+      const el = b.side < 0 ? P.lb : P.rb;
+      el.style.opacity = k < 0.04 ? k * 25 : k > 0.94 ? (1 - k) * 16 : 1;
+      el.style.strokeDashoffset = String(0.05 - ease(k) * 1.05);
+      if (k >= 1) {
+        el.style.opacity = '0';
+        beads.splice(beads.indexOf(b), 1);
+        b.done();
+      }
+    }
+    if (!reduce || beads.length) requestAnimationFrame(frame);
+  };
+
+  const knotCenter = () => {
+    const r = knot.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height * 0.42];
+  };
+  const pulse = () => {
+    mark.classList.remove('pulse');
+    void mark.offsetWidth;
+    mark.classList.add('pulse');
+  };
+
+  const intro = async () => {
+    layoutTie();
+    requestAnimationFrame(frame);
+    if (reduce) {
+      body.classList.add('knotting', 'tied', 'ready');
+      return;
+    }
+    await sleep(250);
+    const t0 = performance.now();
+    await new Promise((done) => {
+      const grow = (now) => {
+        const k = Math.min(1, (now - t0) / 1150);
+        drawn = ease(k);
+        if (k < 1) requestAnimationFrame(grow);
+        else done();
+      };
+      requestAnimationFrame(grow);
+    });
+    body.classList.add('knotting');
+    await sleep(1450);
+    body.classList.add('tied');
+    const [x, y] = knotCenter();
+    fx.burst(x, y, 0.9);
+    await sleep(650);
+    body.classList.add('ready');
+    // Now and then, a light runs along a thread into the knot.
+    let side = -1;
+    for (;;) {
+      await sleep(6500 + Math.random() * 3000);
+      if (document.hidden || scrollY > innerHeight) continue;
+      await runBead((side = -side));
+      pulse();
+    }
+  };
+  addEventListener('resize', () => layoutTie());
+  intro();
+
+  // ------------------------------------------------------------------ press and hold to 念
+  (() => {
+    const btn = $('#hold');
+    const ring = $('#holdp');
+    const label = $('#holdl');
+    const whisper = $('#whisper');
+    const HOLD = 720;
+    let t0 = 0;
+    let raf = 0;
+    let busy = false;
+    const say = (s) => {
+      whisper.textContent = s;
+      whisper.classList.remove('show');
+      void whisper.offsetWidth;
+      whisper.classList.add('show');
+    };
+    const set = (k) => {
+      ring.style.strokeDashoffset = String(1 - k);
+      ring.style.opacity = k > 0.01 ? '1' : '0';
+    };
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0) / HOLD);
+      set(k);
+      if (k < 1) raf = requestAnimationFrame(tick);
+      else fire();
+    };
+    const fire = async () => {
+      t0 = 0;
+      busy = true;
+      btn.classList.remove('on');
+      set(0);
+      navigator.vibrate?.(18);
+      await Promise.all([runBead(-1, 700), runBead(1, 700)]);
+      pulse();
+      const [x, y] = knotCenter();
+      fx.burst(x, y, 1.15);
+      say('这一下，会落在 TA 的屏幕上');
+      label.textContent = '再念一下';
+      busy = false;
+    };
+    const down = (e) => {
+      if (busy || (e.button !== undefined && e.button !== 0)) return;
+      btn.setPointerCapture?.(e.pointerId);
+      btn.classList.add('on');
+      t0 = performance.now();
+      raf = requestAnimationFrame(tick);
+    };
+    const up = () => {
+      if (!t0) return;
+      const short = performance.now() - t0 < 220;
+      cancelAnimationFrame(raf);
+      t0 = 0;
+      btn.classList.remove('on');
+      set(0);
+      if (short) say('按住它，别松手');
+    };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('pointerleave', up);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    btn.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !t0) {
+        e.preventDefault();
+        down({});
+      }
+    });
+    btn.addEventListener('keyup', (e) => (e.key === ' ' || e.key === 'Enter') && up());
+  })();
+
+  // ------------------------------------------------------------------ a single thread runs down the page
+  const spine = (() => {
+    const host = $('.spine-host');
+    const svg = $('#spine');
+    const path = $('#spinep');
+    const glow = $('#spineg');
+    const knots = $('#spinek');
+    let samples = [];
+    let nodes = [];
+    let shown = 0;
+    let target = 0;
+    const build = () => {
+      const w = host.clientWidth;
+      const h = host.scrollHeight;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.style.height = h + 'px';
+      const narrow = w < 980;
+      const gutter = narrow ? 14 : Math.max(28, (w - 1160) / 2 - 34);
+      const pts = [[w / 2, 0]];
+      nodes = [];
+      // Leave the knot, settle into the left margin, and run beside every section.
+      $$('[data-knot]', host).forEach((s) => {
+        const head = $('h2', s) || s;
+        const y = s.offsetTop + head.offsetTop + head.offsetHeight / 2;
+        pts.push([gutter, y]);
+        nodes.push([gutter, y]);
+      });
+      pts.push([w / 2, h]);
+      let d = `M${pts[0][0]} ${pts[0][1]}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const dy = p2[1] - p1[1];
+        // Crossings leave and arrive vertically (a long S); runs beside a section sway a little.
+        const sway = Math.abs(p2[0] - p1[0]) > 40 ? 0 : (i % 2 ? 1 : -1) * Math.min(22, dy * 0.08);
+        const k = sway ? 0.5 : 1;
+        const c1 = [p1[0] + sway, p1[1] + dy * k];
+        const c2 = [p2[0] - sway, p2[1] - dy * k];
+        d += ` C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+      }
+      path.setAttribute('d', d);
+      glow.setAttribute('d', d);
+      const len = path.getTotalLength();
+      samples = [];
+      for (let i = 0; i <= 400; i++) samples.push(path.getPointAtLength((len * i) / 400).y);
+      for (const el of [path, glow]) {
+        el.setAttribute('pathLength', '1');
+        el.style.strokeDasharray = '1';
+      }
+      knots.innerHTML = nodes.map(([x, y]) => `<circle class="node" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/>`).join('');
+      onScroll();
+    };
+    const fracAt = (y) => {
+      let lo = 0;
+      for (let i = 0; i < samples.length; i++) if (samples[i] <= y) lo = i;
+      return lo / (samples.length - 1);
+    };
+    const onScroll = () => {
+      const top = host.getBoundingClientRect().top + scrollY;
+      const y = scrollY + innerHeight * 0.66 - top;
+      target = reduce ? 1 : fracAt(y);
+      $$('.node', knots).forEach((n, i) => n.classList.toggle('lit', nodes[i][1] <= y));
+    };
+    const loop = () => {
+      shown += (target - shown) * 0.12;
+      const off = String(1 - shown);
+      path.style.strokeDashoffset = glow.style.strokeDashoffset = off;
+      requestAnimationFrame(loop);
+    };
+    addEventListener('scroll', onScroll, { passive: true });
+    let rt = 0;
+    addEventListener('resize', () => {
+      clearTimeout(rt);
+      rt = setTimeout(build, 150);
+    });
+    addEventListener('load', build);
+    build();
+    requestAnimationFrame(loop);
+    return { build };
+  })();
+  $$('img').forEach((im) => im.complete || im.addEventListener('load', () => spine.build(), { once: true }));
+
+  // ------------------------------------------------------------------ depth on the product composition
+  (() => {
+    const art = $('#formart');
+    const layers = $$('[data-depth]', art);
+    if (reduce) return;
+    let ticking = false;
+    const apply = () => {
+      ticking = false;
+      const r = art.getBoundingClientRect();
+      const d = r.top + r.height / 2 - innerHeight / 2;
+      for (const el of layers) el.style.transform = `translate3d(0, ${(-d * Number(el.dataset.depth)).toFixed(1)}px, 0)`;
+    };
+    addEventListener('scroll', () => ticking || ((ticking = true), requestAnimationFrame(apply)), { passive: true });
+    apply();
+  })();
+
+  // ------------------------------------------------------------------ the desktop corner, playing by itself
+  (() => {
+    const box = $('#desklive');
+    const cursor = $('#dlcursor');
+    const orb = $('#dlorb');
+    const tip = $('#dltip');
+    const card = $('#dlcard');
+    const panel = $('#dlpanel');
+    const toast = $('#dltoast');
+    const msg = $('#dlmsg');
+    const go = $('#dlgo');
+    const hug = $('#dlhug');
+    const clock = $('#dlclock');
+    let visible = false;
+    new IntersectionObserver((es) => (visible = es[0].isIntersecting), { threshold: 0.35 }).observe(box);
+    const until = async () => {
+      while (!visible || document.hidden) await sleep(400);
+    };
+    const center = (el) => {
+      const b = box.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return [r.left - b.left + r.width / 2, r.top - b.top + r.height / 2];
+    };
+    const moveTo = async (el, ms = 950) => {
+      const [x, y] = center(el);
+      cursor.style.left = x - 3 + 'px';
+      cursor.style.top = y - 2 + 'px';
+      await sleep(ms);
+    };
+    const click = async () => {
+      cursor.classList.add('down');
+      await sleep(140);
+      cursor.classList.remove('down');
+    };
+    const bump = () => {
+      orb.classList.remove('pulse');
+      void orb.offsetWidth;
+      orb.classList.add('pulse');
+    };
+    const burstAt = (el, power = 0.45) => {
+      const r = el.getBoundingClientRect();
+      fx.burst(r.left + r.width / 2, r.top + r.height / 2, power);
+    };
+    const lines = ['刚开完会，想你了', '今天降温了，记得穿外套 🧣', '到家了，你呢？'];
+    let n = 0;
+    const show = (el, on) => el.classList.toggle('show', on);
+    const run = async () => {
+      if (reduce) {
+        show(card, true);
+        return;
+      }
+      for (;;) {
+        await until();
+        const d = new Date();
+        clock.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        await moveTo(orb);
+        show(tip, true);
+        await sleep(1500);
+        show(tip, false);
+        await until();
+        msg.textContent = lines[n++ % lines.length];
+        bump();
+        show(card, true);
+        burstAt(orb);
+        await sleep(1700);
+        await moveTo(go, 900);
+        await click();
+        go.classList.add('press');
+        await sleep(220);
+        go.classList.remove('press');
+        show(card, false);
+        bump();
+        burstAt(orb, 0.55);
+        await sleep(1200);
+        await until();
+        await moveTo(orb, 800);
+        await click();
+        show(panel, true);
+        await sleep(1700);
+        await moveTo(hug, 850);
+        await click();
+        hug.classList.add('press');
+        await sleep(220);
+        hug.classList.remove('press');
+        show(panel, false);
+        bump();
+        burstAt(orb, 0.4);
+        show(toast, true);
+        await sleep(1700);
+        show(toast, false);
+        await moveTo($('.dl-window'), 1400);
+        await sleep(900);
+      }
+    };
+    run();
+  })();
+
+  // ------------------------------------------------------------------ download metadata
+  (async () => {
+    const list = $('#sha-list');
+    try {
+      const r = await (await fetch('download/release.json', { cache: 'no-store' })).json();
+      list.textContent = '';
+      for (const [k, f] of Object.entries(r.files || {})) {
+        const card = document.getElementById('dl-' + k);
+        if (card) {
+          card.href = 'download/' + f.name;
+          const small = $('small', card);
+          if (small && f.size) small.textContent += ' · ' + (f.size / 1048576).toFixed(f.size > 50 * 1048576 ? 0 : 1) + ' MB';
+        }
+        if (f.sha256) {
+          const li = document.createElement('li');
+          li.textContent = f.name + '  ' + f.sha256;
+          list.appendChild(li);
+        }
+      }
+    } catch {
+      list.innerHTML = '<li>见 SHA256SUMS.txt</li>';
+    }
+  })();
+  (() => {
+    const ua = navigator.userAgent;
+    const id = /Android/i.test(ua) ? 'dl-apk' : /Windows/i.test(ua) ? 'dl-exe' : null;
+    const card = id && document.getElementById(id);
+    if (!card) return;
+    card.classList.add('suggest');
+    $('#cta').textContent = id === 'dl-apk' ? '下载 Android 版' : '下载 Windows 版';
+  })();
+  $('#verify-link').addEventListener('click', () => ($('#verify').open = true));
+
+  // ------------------------------------------------------------------ nav + reveals
+  const nav = $('.nav');
+  const onScroll = () => nav.classList.toggle('scrolled', scrollY > 10);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  const io = new IntersectionObserver(
+    (es) =>
+      es.forEach((e) => {
+        if (!e.isIntersecting) return;
+        e.target.classList.add('in');
+        io.unobserve(e.target);
+      }),
+    { threshold: 0.18 },
+  );
+  $$('.spine-host h2, .spine-host .eyebrow, .form-copy p, .timeline li, .f-copy p, .shot, .desk-copy p, .gestures, .desk-live, .play article, .trio, .dl-card, .steps li, .faq details, .quiet .sub').forEach((el, i) => {
+    el.classList.add('reveal');
+    el.style.transitionDelay = (i % 5) * 70 + 'ms';
+    io.observe(el);
+  });
+  $$('.timeline, footer').forEach((el) => io.observe(el));
+})();

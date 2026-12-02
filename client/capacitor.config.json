@@ -1,0 +1,17 @@
+{
+  "appId": "app.nian.mobile",
+  "appName": "念念",
+  "webDir": "dist",
+  "loggingBehavior": "none",
+  "server": { "androidScheme": "https" },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#08070c"
+  },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_nian", "iconColor": "#FF5D7A" },
+    "Keyboard": { "resize": "body", "resizeOnFullScreen": true }
+  }
+}

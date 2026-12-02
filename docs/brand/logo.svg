@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <defs>
+    <radialGradient id="bg" cx=".3" cy=".2" r="1.1"><stop offset="0" stop-color="#2a1530"/><stop offset=".55" stop-color="#120c18"/><stop offset="1" stop-color="#07060a"/></radialGradient>
+    <linearGradient id="rose" x1="0" y1="1" x2=".6" y2="0"><stop offset="0" stop-color="#ff3d6a"/><stop offset="1" stop-color="#ff9db0"/></linearGradient>
+    <linearGradient id="amber" x1="1" y1="1" x2=".4" y2="0"><stop offset="0" stop-color="#ff8a4c"/><stop offset="1" stop-color="#ffe0a8"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <path id="r" d="M80 204 C104 172 126 152 128 124 C130 86 100 60 76 74 C50 90 58 126 96 140 C122 150 152 150 178 132"/>
+    <path id="a" d="M176 204 C152 172 130 152 128 124 C126 86 156 60 180 74 C206 90 198 126 160 140 C134 150 104 150 78 132"/>
+    <path id="rtail" d="M140 147.5 C155 145 167 140 178 132"/>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#bg)"/>
+  <circle cx="196" cy="58" r="2.2" fill="#ffe7c2" opacity=".9"/>
+  <circle cx="58" cy="196" r="1.6" fill="#ffc2cf" opacity=".6"/>
+  <g fill="none" stroke-linecap="round">
+    <g filter="url(#glow)" opacity=".6" stroke-width="12"><use href="#r" stroke="#ff4d73"/><use href="#a" stroke="#ffa65b"/></g>
+    <use href="#r" stroke="url(#rose)" stroke-width="12"/>
+    <use href="#a" stroke="url(#amber)" stroke-width="12"/>
+  </g>
+</svg>
