@@ -520,12 +520,12 @@ async function setAutostart(on) {
   app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
 }
 
-function dataKey() {
-  keyAccess ??= readDataKey().finally(() => { keyAccess = undefined; });
+function dataKey(hasProfile) {
+  keyAccess ??= readDataKey(hasProfile).finally(() => { keyAccess = undefined; });
   return keyAccess;
 }
 
-async function readDataKey() {
+async function readDataKey(hasProfile) {
   const file = path.join(app.getPath('userData'), 'vault.key');
   // The Linux backend query describes the synchronous API, not the async provider.
   // Keep the two paired, and reject Chromium's v10 fallback before it reaches disk.
@@ -542,20 +542,27 @@ async function readDataKey() {
     await fs.promises.rename(temp, file);
   };
   const fromKeyring = (b) => b.subarray(0, 3).toString() === 'v11';
-  if (fs.existsSync(file)) {
-    const sealed = await fs.promises.readFile(file);
+  const sealed = await fs.promises.readFile(file).catch(e => {
+    if (e.code !== 'ENOENT') throw e;
+    if (hasProfile) throw new Error('nian-vault-key-unavailable');
+    return null;
+  });
+  if (sealed !== null) {
     if (LINUX) {
       if (!fromKeyring(sealed)) throw new Error('nian-keyring-required');
       return safeStorage.decryptString(sealed);
     }
-    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(sealed);
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(sealed).catch(() => {
+      throw new Error('nian-vault-key-unavailable');
+    });
+    if (typeof result !== 'string' || !/^[\w-]{43}$/.test(result) || result === 'A'.repeat(43)) throw new Error('nian-vault-key-unavailable');
     if (shouldReEncrypt) await write(await safeStorage.encryptStringAsync(result));
     return result;
   }
   const key = randomBytes(32).toString('base64url');
-  const sealed = LINUX ? safeStorage.encryptString(key) : await safeStorage.encryptStringAsync(key);
-  if (LINUX && !fromKeyring(sealed)) throw new Error('nian-keyring-required');
-  await write(sealed);
+  const created = LINUX ? safeStorage.encryptString(key) : await safeStorage.encryptStringAsync(key);
+  if (LINUX && !fromKeyring(created)) throw new Error('nian-keyring-required');
+  await write(created);
   return key;
 }
 
@@ -646,7 +653,7 @@ function ipc() {
   const from = (e, win) => win && !win.isDestroyed() && e.sender === win.webContents && e.senderFrame === e.sender.mainFrame;
   const fromMain = (e) => from(e, main);
   const fromDock = (e) => from(e, dock);
-  ipcMain.handle('data-key', (e) => (fromMain(e) ? dataKey() : null));
+  ipcMain.handle('data-key', (e, hasProfile) => (fromMain(e) && typeof hasProfile === 'boolean' ? dataKey(hasProfile) : null));
   ipcMain.handle('device-name', () => `${os.hostname()} · ${WIN ? 'Windows' : MAC ? 'macOS' : 'Linux'}`);
   ipcMain.handle('capabilities', async () => {
     await updateReady;

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { random } from './bytes';
 import { Engine, type NativeItem } from './engine';
-import { idbKV, memoryKV, SealedKV } from './kv';
+import { memoryKV, SealedKV } from './kv';
 import { openLocalEngine } from './startup';
 import type { Alert } from './types';
 
@@ -67,12 +67,12 @@ describe.skipIf(!BIN && !process.env.NIAN_SERVER_URL)('e2e', () => {
   it('keeps a new profile and session across restarts', async () => {
     const key = random(32);
     const platform = { kind: 'test', deviceName: () => 'Restart test' } as const;
-    const first = await openLocalEngine(idbKV('first-launch-e2e'), key.slice(), platform);
+    const first = await openLocalEngine(key.slice(), platform, 'first-launch-e2e');
     await first.checkServer(URL);
     await first.setServer(URL);
     await first.createIdentity({ name: '小满', avatar: '🐱', color: '#ff5d7a' });
 
-    const next = await openLocalEngine(idbKV('first-launch-e2e'), key.slice(), platform);
+    const next = await openLocalEngine(key.slice(), platform, 'first-launch-e2e');
     expect(next.me?.profile.name).toBe('小满');
     expect(next.me?.pid).toBe(first.me?.pid);
     expect(next.session.server).toBe(URL);

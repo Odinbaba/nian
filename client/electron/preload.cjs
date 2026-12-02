@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 let actionListener;
 
 contextBridge.exposeInMainWorld('nianDesktop', {
-  dataKey: () => ipcRenderer.invoke('data-key'),
+  dataKey: (hasProfile) => ipcRenderer.invoke('data-key', hasProfile),
   deviceName: () => ipcRenderer.invoke('device-name'),
   capabilities: () => ipcRenderer.invoke('capabilities'),
   islandShow: (a) => ipcRenderer.invoke('island-show', JSON.parse(JSON.stringify(a))),

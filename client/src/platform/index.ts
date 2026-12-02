@@ -44,7 +44,7 @@ export interface Command {
 }
 
 interface DesktopBridge {
-  dataKey(): Promise<string>;
+  dataKey(hasProfile: boolean): Promise<string>;
   deviceName(): Promise<string>;
   capabilities(): Promise<{ os: 'win32' | 'darwin' | 'linux'; arch: string; portable: boolean; dock: boolean; autostart: boolean; shortcut: boolean; inAppUpdate: boolean }>;
   islandShow(a: Alert): Promise<boolean>;
@@ -87,6 +87,33 @@ declare global {
   }
 }
 
+
+// A missing key file must never be silently regenerated over existing records: if the loss is
+// transient (quarantine, roaming profile), overwriting it destroys any chance of recovery.
+async function vaultHasRecords(): Promise<boolean> {
+  try {
+    if (!(await indexedDB.databases()).some(db => db.name === 'nian')) return false;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('nian');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('blocked'));
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const t = db.transaction('kv', 'readonly');
+        const req = t.objectStore('kv').count();
+        req.onsuccess = () => resolve(req.result > 0);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    return true;
+  }
+}
+
 export interface Platform extends PlatformHooks {
   dataKey(): Promise<Uint8Array>;
   /** Show an alert outside the app window (desktop island / OS notification). Returns true if handled. */
@@ -125,7 +152,7 @@ export async function createPlatform(): Promise<Platform> {
       name,
       deviceName: () => name,
       keyProtection: caps.os === 'darwin' ? 'macOS 钥匙串' : caps.os === 'linux' ? '桌面系统密码库' : 'Windows DPAPI',
-      dataKey: async () => unb64(await d.dataKey(), 32),
+      dataKey: async () => unb64(await d.dataKey(await vaultHasRecords()), 32),
       external: (a) => d.islandShow(a),
       haptic: () => undefined,
       onAction: (cb) => d.onIslandAction(cb),

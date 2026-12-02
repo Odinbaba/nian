@@ -559,13 +559,14 @@
       const response = await fetch('download/release.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('Download manifest unavailable');
       const r = await response.json();
-      if (!/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/.test(r.version)) throw new Error('Invalid release version');
+      const semver = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+      if (typeof r.version !== 'string' || !semver.test(r.version)) throw new Error('Invalid release version');
       const v = r.version;
       const names = { apk: `Nian-${v}.apk`, exe: `Nian-Setup-${v}.exe`, portable: `Nian-Portable-${v}.exe`,
         mac: `Nian-mac-${v}-universal.dmg`, 'linux-x64': `Nian-linux-${v}-x86_64.AppImage`, 'linux-arm64': `Nian-linux-${v}-arm64.AppImage`,
         'deb-x64': `Nian-linux-${v}-amd64.deb`, 'deb-arm64': `Nian-linux-${v}-arm64.deb` };
       list.textContent = '';
-      const valid = (k, f) => Object.hasOwn(names, k) && f && f.name === names[k] &&
+      const valid = (k, f, expected = names) => Object.hasOwn(expected, k) && f && f.name === expected[k] &&
         typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(f.sha256) && Number.isSafeInteger(f.size) && f.size > 0 && f.size <= 2 ** 31;
       function addFile(k, f, base) {
         const link = document.getElementById('dl-' + k);
@@ -606,18 +607,23 @@
       }
       if (!list.children.length) throw new Error('Download manifest is empty');
       if ($('#dl-exe').hidden && $('#dl-portable').hidden && r.windowsPreview === true) {
-        const base = `download/preview/windows/${v}/`;
+        const channel = 'download/preview/windows/';
         $('#platform-windows').hidden = $('#windows-warning').hidden = false;
         const fallback = $('#windows-preview-link');
-        fallback.href = `https://github.com/Odinbaba/nian/releases/tag/v${v}-windows-preview.1`;
+        fallback.href = 'https://github.com/Odinbaba/nian/releases';
         fallback.hidden = false;
         try {
-          const res = await fetch(base + 'preview.json', { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(4000) });
+          const res = await fetch(channel + 'latest.json', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) });
           if (!res.ok) throw new Error('Preview unavailable');
           const preview = await res.json();
-          if (preview.channel !== 'windows-preview' || preview.version !== v ||
-              !['exe', 'portable'].every(k => valid(k, preview.files?.[k]))) throw new Error('Invalid preview');
+          const p = preview.version;
+          if (preview.channel !== 'windows-preview' || typeof p !== 'string' || !semver.test(p) ||
+              p.localeCompare(v, 'en', { numeric: true }) < 0) throw new Error('Invalid preview version');
+          const expected = { exe: `Nian-Setup-${p}.exe`, portable: `Nian-Portable-${p}.exe` };
+          if (!['exe', 'portable'].every(k => valid(k, preview.files?.[k], expected))) throw new Error('Invalid preview files');
+          const base = `${channel}${p}/`;
           for (const k of ['exe', 'portable']) addFile(k, preview.files[k], base);
+          $('#windows-preview-version').textContent = `${p} 预览版`;
           $('#preview-sums').href = base + 'SHA256SUMS.txt';
           $('#preview-sums').hidden = false;
           fallback.hidden = true;
@@ -629,7 +635,7 @@
         signing.hidden = false;
       }
       if (version) {
-        version.textContent = `当前发布 · ${r.version}`;
+        version.textContent = `稳定版 · ${r.version}`;
         version.hidden = false;
       }
       status.hidden = true;

@@ -27,7 +27,7 @@ export class SealedKV {
     private raw: RawKV,
     key: Uint8Array,
   ) {
-    if (key.length !== 32) throw new Error('Invalid local data key');
+    if (key.length !== 32 || !key.some(Boolean)) throw new Error('Invalid local data key');
     // Keep an owned copy so callers can wipe their temporary bridge buffer.
     this.key = new Uint8Array(key);
   }
@@ -54,19 +54,10 @@ export class SealedKV {
   }
 }
 
-export function idbKV(name = 'nian'): RawKV {
-  let dbp: Promise<IDBDatabase> | undefined;
-  const db = () =>
-    (dbp ??= new Promise((resolve, reject) => {
-      const r = indexedDB.open(name, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('kv');
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    }));
-  const tx = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
-    const d = await db();
+export function idbKV(db: IDBDatabase): RawKV {
+  const tx = <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
     return new Promise((resolve, reject) => {
-      const t = d.transaction('kv', mode);
+      const t = db.transaction('kv', mode);
       const req = fn(t.objectStore('kv'));
       t.oncomplete = () => resolve(req.result);
       t.onerror = () => reject(t.error);

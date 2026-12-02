@@ -14,9 +14,10 @@ app.setPath('userData', profile);
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   const json = await (await fetch(new URL('download/release.json', root))).json();
-  const previewPath = `download/preview/windows/${json.version}/`;
-  const previewRes = json.windowsPreview && await fetch(new URL(previewPath + 'preview.json', root));
-  const previews = previewRes?.ok ? (await previewRes.json()).files : {};
+  const previewRes = json.windowsPreview && await fetch(new URL('download/preview/windows/latest.json', root));
+  const preview = previewRes?.ok ? await previewRes.json() : null;
+  const previews = preview?.files ?? {};
+  const previewPath = `download/preview/windows/${preview?.version}/`;
   const files = { ...json.files, ...previews };
   for (const [platform, ua, width, height] of [
     ['apk', 'Linux; Android 15; Mobile', 390, 844],
