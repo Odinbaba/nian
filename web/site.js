@@ -528,18 +528,20 @@
       /Windows/i.test(ua) ? ['exe', 'Windows'] : /Macintosh/i.test(ua) ? ['mac', 'macOS'] :
         /Linux.*(?:aarch64|arm64)/i.test(ua) ? ['linux-arm64', 'Linux'] :
           /Linux.*(?:x86_64|amd64)/i.test(ua) ? ['linux-x64', 'Linux'] : null;
-    const card = platform && document.getElementById('dl-' + platform[0]);
-    if (!card?.getAttribute('href') || card.hidden) {
-      if (platform?.[0] === 'exe' && !$('#windows-preview').hidden) {
-        $('#cta').textContent = '了解 Windows 预览版';
-        $('#cta').href = '#windows-preview';
-        $('#cta').addEventListener('click', () => { $('#windows-preview').open = true; });
-      } else $('#cta').textContent = '查看设备支持';
+    if (platform?.[0] === 'exe' && !$('#windows-warning').hidden) {
+      $('#cta').textContent = '查看 Windows 预览版';
+      $('#cta').href = '#platform-windows';
+      $('#platform-windows').classList.add('suggest');
       return;
     }
-    card.classList.add('suggest');
+    const link = platform && document.getElementById('dl-' + platform[0]);
+    if (!link?.getAttribute('href') || link.hidden) {
+      $('#cta').textContent = '查看设备支持';
+      return;
+    }
+    link.closest('.dl-card').classList.add('suggest');
     $('#cta').textContent = '下载 ' + platform[1] + ' 版';
-    $('#cta').href = card.href;
+    $('#cta').href = link.href;
   }
 
   (async () => {
@@ -556,16 +558,15 @@
         mac: `Nian-mac-${v}-universal.dmg`, 'linux-x64': `Nian-linux-${v}-x86_64.AppImage`, 'linux-arm64': `Nian-linux-${v}-arm64.AppImage`,
         'deb-x64': `Nian-linux-${v}-amd64.deb`, 'deb-arm64': `Nian-linux-${v}-arm64.deb` };
       list.textContent = '';
-      for (const [k, f] of Object.entries(r.files || {})) {
-        if (!Object.hasOwn(names, k) || !f || f.name !== names[k] || typeof f.sha256 !== 'string' ||
-            !/^[a-f0-9]{64}$/i.test(f.sha256) || !Number.isSafeInteger(f.size) || f.size < 1 || f.size > 2 ** 31) continue;
-        const card = document.getElementById('dl-' + k);
-        if (card) {
-          card.href = 'download/' + f.name;
-          card.hidden = false;
-          const small = $('small', card);
-          if (small && f.size) small.textContent += ' · ' + (f.size / 1048576).toFixed(f.size > 50 * 1048576 ? 0 : 1) + ' MB';
-        }
+      const valid = (k, f) => Object.hasOwn(names, k) && f && f.name === names[k] &&
+        typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(f.sha256) && Number.isSafeInteger(f.size) && f.size > 0 && f.size <= 2 ** 31;
+      function addFile(k, f, base) {
+        const link = document.getElementById('dl-' + k);
+        link.href = base + f.name;
+        link.hidden = link.closest('.dl-card').hidden = false;
+        const size = document.createElement('small');
+        size.textContent = (f.size / 1048576).toFixed(f.size > 50 * 1048576 ? 0 : 1) + ' MiB';
+        link.append(size);
         if (f.sha256) {
           const li = document.createElement('li');
           const name = document.createElement('b');
@@ -593,12 +594,28 @@
           list.appendChild(li);
         }
       }
+      for (const [k, f] of Object.entries(r.files || {})) {
+        if (valid(k, f)) addFile(k, f, 'download/');
+      }
       if (!list.children.length) throw new Error('Download manifest is empty');
       if ($('#dl-exe').hidden && $('#dl-portable').hidden && r.windowsPreview === true) {
-        $('#windows-preview-link').href = `https://github.com/Odinbaba/nian/releases/tag/v${v}-windows-preview.1`;
-        $('#windows-preview').hidden = false;
-      }
-      if (!$('#dl-exe').hidden || !$('#dl-portable').hidden) {
+        const base = `download/preview/windows/${v}/`;
+        $('#platform-windows').hidden = $('#windows-warning').hidden = false;
+        const fallback = $('#windows-preview-link');
+        fallback.href = `https://github.com/Odinbaba/nian/releases/tag/v${v}-windows-preview.1`;
+        fallback.hidden = false;
+        try {
+          const res = await fetch(base + 'preview.json', { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(4000) });
+          if (!res.ok) throw new Error('Preview unavailable');
+          const preview = await res.json();
+          if (preview.channel !== 'windows-preview' || preview.version !== v ||
+              !['exe', 'portable'].every(k => valid(k, preview.files?.[k]))) throw new Error('Invalid preview');
+          for (const k of ['exe', 'portable']) addFile(k, preview.files[k], base);
+          $('#preview-sums').href = base + 'SHA256SUMS.txt';
+          $('#preview-sums').hidden = false;
+          fallback.hidden = true;
+        } catch { /* The independent GitHub preview remains available. */ }
+      } else if (!$('#dl-exe').hidden || !$('#dl-portable').hidden) {
         const signing = $('#windows-signing');
         signing.textContent = typeof r.windowsPublisher === 'string' && r.windowsPublisher.length > 0
           ? '安装时请核对证书主体：' + r.windowsPublisher : '此清单未核验 Windows 发布者签名。不要绕过系统的安全提示。';

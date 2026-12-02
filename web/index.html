@@ -10,7 +10,7 @@
     <meta property="og:image" content="img/og.jpg" />
     <meta name="theme-color" content="#08070c" />
     <link rel="icon" href="logo.svg" />
-    <link rel="stylesheet" href="site.css" />
+    <link rel="stylesheet" href="site.css?v=platforms-2" />
   </head>
   <body class="intro">
     <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -228,21 +228,30 @@
           <h2>装在你常用的设备上</h2>
           <p class="note" id="download-version" hidden></p>
           <div class="dl">
-            <a class="dl-card" id="dl-apk" hidden><span class="ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18a.38.38 0 00-.66-.38l-1.86 3.22a11.5 11.5 0 00-9.84 0L5.22 5.92a.38.38 0 00-.66.38L6.4 9.48A10.8 10.8 0 001 18h22a10.8 10.8 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg></span><span class="os">Android</span><b>下载 APK</b><small>Android 7.0 及以上</small><span class="go">下载 ↓</span></a>
-            <a class="dl-card" id="dl-exe" hidden><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 5.1l7.4-1v7.2H3V5.1zm0 13.8l7.4 1v-7.1H3v6.1zm8.2 1.1L21 21.4v-8.6h-9.8V20zm0-15.9v7.2H21V2.6l-9.8 1.5z"/></svg></span><span class="os">Windows</span><b>安装版</b><small>Windows 10 / 11</small><span class="go">下载 ↓</span></a>
-            <a class="dl-card" id="dl-portable" hidden><span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 5.1l7.4-1v7.2H3V5.1zm0 13.8l7.4 1v-7.1H3v6.1zm8.2 1.1L21 21.4v-8.6h-9.8V20zm0-15.9v7.2H21V2.6l-9.8 1.5z"/></svg></span><span class="os">Windows</span><b>便携版</b><small>免安装，双击即用</small><span class="go">下载 ↓</span></a>
-            <a class="dl-card" id="dl-mac" hidden><span class="os">macOS</span><b>通用安装包</b><small>Apple 芯片与 Intel</small><span class="go">下载 DMG</span></a>
-            <a class="dl-card" id="dl-linux-x64" hidden><span class="os">Linux · x64</span><b>AppImage</b><small>64 位 Intel / AMD</small><span class="go">下载 ↓</span></a>
-            <a class="dl-card" id="dl-linux-arm64" hidden><span class="os">Linux · ARM64</span><b>AppImage</b><small>64 位 ARM</small><span class="go">下载 ↓</span></a>
-            <a class="dl-card" id="dl-deb-x64" hidden><span class="os">Linux · x64</span><b>Debian 安装包</b><small>Debian / Ubuntu</small><span class="go">下载 DEB</span></a>
-            <a class="dl-card" id="dl-deb-arm64" hidden><span class="os">Linux · ARM64</span><b>Debian 安装包</b><small>Debian / Ubuntu</small><span class="go">下载 DEB</span></a>
+            <article class="dl-card" id="platform-android" hidden>
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m17.6 9.5 1.8-3.2-.7-.4-1.8 3.2a11.5 11.5 0 0 0-9.8 0L5.2 5.9l-.7.4 1.9 3.2A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.5ZM7 15.3a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg></span>
+              <h3>Android</h3><p>Android 7.0 及以上</p>
+              <div class="dl-options"><a id="dl-apk" hidden>下载 APK</a></div>
+            </article>
+            <article class="dl-card" id="platform-windows" hidden>
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M2 5.1 10.2 4v7.2H2zm0 7.7h8.2V20L2 18.9zM11.8 3.8 22 2.4v8.8H11.8zm0 9H22v8.8l-10.2-1.4z"/></svg></span>
+              <h3>Windows</h3><p>Windows 10 / 11 · x64</p>
+              <p class="dl-warning" id="windows-warning" hidden>预览版 · 未签名。若系统阻止运行，请等待签名版，不要关闭防护。</p>
+              <div class="dl-options"><a id="dl-exe" hidden>下载安装版</a><a id="dl-portable" hidden>下载便携版</a></div>
+              <a class="preview-fallback" id="windows-preview-link" hidden>查看 GitHub 预览版 →</a>
+            </article>
+            <article class="dl-card" id="platform-linux" hidden>
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 9c0-3.8 1.4-6.2 4.4-6.2s4.4 2.4 4.4 6.2c0 2.6 2.7 4.9 2.7 7.5M7.6 9c0 2.6-2.7 4.9-2.7 7.5M8.9 19.9c1.7 1.4 4.5 1.4 6.2 0"/><path d="m9.7 9.2 2.3 1.4 2.3-1.4L12 8.4zM4.3 18.4l3-1.1 2.1 2.8-5.4.9zM19.7 18.4l-3-1.1-2.1 2.8 5.4.9z"/><path d="M10.5 6.7v.3m3-.3v.3"/></svg></span>
+              <h3>Linux</h3><p>单文件运行选 AppImage；Debian / Ubuntu 可选 .deb。</p>
+              <div class="dl-options"><a id="dl-linux-x64" hidden>AppImage · x64</a><a id="dl-deb-x64" hidden>Debian 包 · x64</a><a id="dl-linux-arm64" hidden>AppImage · ARM64</a><a id="dl-deb-arm64" hidden>Debian 包 · ARM64</a></div>
+            </article>
+            <article class="dl-card" id="platform-mac" hidden>
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="3.5" width="19" height="14" rx="2.2"/><path d="M3 14.5h18M12 18v3m-4 0h8"/></svg></span>
+              <h3>macOS</h3><p>Apple 芯片与 Intel · 通用安装包</p>
+              <div class="dl-options"><a id="dl-mac" hidden>下载 DMG</a></div>
+            </article>
           </div>
           <p class="note" id="download-status" role="status">正在读取下载列表…</p>
-          <details class="preview-note" id="windows-preview" hidden>
-            <summary>找 Windows 版？ <span>预览渠道</span></summary>
-            <p>Windows 预览版尚未取得受信任的发布者签名，不提供应用内安装。若系统或单位策略要求签名，请等正式版，不要关闭安全防护。</p>
-            <a id="windows-preview-link">查看版本说明与预览包 →</a>
-          </details>
           <noscript><p class="note">请启用 JavaScript 查看本站安装包，或前往 <a href="https://github.com/Odinbaba/nian/releases">GitHub Releases</a>。</p></noscript>
           <p class="note">iPhone / iPad 暂未开放下载。</p>
           <ol class="steps">
@@ -255,7 +264,8 @@
           <details class="verify" id="verify">
             <summary>文件指纹 <span>SHA-256</span></summary>
             <ul id="sha-list"><li>…</li></ul>
-            <a href="download/SHA256SUMS.txt">下载完整校验清单 ↓</a>
+            <a href="download/SHA256SUMS.txt">稳定版校验清单 ↓</a>
+            <a id="preview-sums" hidden>Windows 预览版校验清单 ↓</a>
             <span class="verify-feedback" id="copy-status" role="status"></span>
           </details>
         </section>
@@ -296,6 +306,6 @@
       <nav class="foot-links"><a href="https://github.com/Odinbaba/nian" target="_blank" rel="noopener">GitHub</a><a href="https://github.com/Odinbaba/nian/releases" target="_blank" rel="noopener">版本记录</a><a href="https://github.com/Odinbaba/nian/blob/main/docs/protocol.md" target="_blank" rel="noopener">协议</a><a href="https://github.com/Odinbaba/nian/security/policy" target="_blank" rel="noopener">安全报告</a></nav>
       <small>© 2026 念念 · MIT</small>
     </footer>
-    <script src="site.js"></script>
+    <script src="site.js?v=platforms-2"></script>
   </body>
 </html>

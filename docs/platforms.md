@@ -26,7 +26,7 @@ Apple CI 打包未公证的 macOS 测试 DMG，检查两个架构；iOS 任务�
 - 正式构建把发布方 Ed25519 公钥（32 字节、小写十六进制）通过 `NIAN_RELEASE_PUBLIC_KEY` 固定在客户端里。**没有公钥的构建可以检查版本，只能打开配置好的发布页**；有公钥的构建遇到未签名或不匹配的清单会报错，不沿用旧链接。
 - 在离线签名步骤提供 `NIAN_RELEASE_KEY_FILE`（PKCS#8 PEM）及其 `NIAN_RELEASE_KEY_PASSWORD`。私钥与口令在代码库外分开保管，不交给前端构建器。`--public` 会检查公私钥是否匹配，再对渠道、版本及所有适配包的名称、大小和 SHA-256 签名。官网签名要用与客户端相同的 `VITE_NIAN_UPDATE_SITE`；通用渠道留空，将工具输出的 `nian-manifest-v1` 注释放进对应 GitHub Release 正文。两种签名不能互换。旧公钥不能直接验证新密钥；换钥前先通过旧信任链分发含新公钥的过渡版本。如果旧密钥丢失，须通过独立可信的系统分发渠道重新安装。
 - 从未签名的 1.1.1 首次迁移需手动走可信的下载渠道；旧程序不会自己获得新的更新逻辑。单机发布脚本只有在设置 `NIAN_PUBLIC_RELEASE=1` 时才生成正式签名清单；默认输出供验收，不直接部署。
-- Windows 预览版使用独立的 GitHub **pre-release**，不设为 latest，不进入稳定清单，不启用应用内安装。官网可用 `--public --link-windows-preview` 在不含 EXE 的稳定清单旁放置预览说明入口。预览包为通用版，首次使用须手填中继。不同渠道的文件不得改名混用。
+- Windows 预览版不设为 latest，不进入稳定清单，不启用应用内安装。GitHub **pre-release** 提供须手填中继的通用包。官网使用 `--public --link-windows-preview` 暂存稳定清单后，可运行 `node scripts/stage-windows-preview.mjs <已验收的官网EXE目录> <站点>/download`：只在独立版本目录写入安装版、便携版及其校验值，无需传入发布私钥。Windows 卡片明确标注未签名；预览目录不可用时才退回 GitHub 版本说明。两个渠道的文件不得混用。
 
 ## 发布前核对
 
