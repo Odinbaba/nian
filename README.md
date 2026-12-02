@@ -78,7 +78,7 @@
 
 ```bash
 # 域名已解析到这台 Ubuntu / Debian 服务器
-RELEASE_DIR=release/1.2.0.example  # 换成构建脚本打印的目录
+RELEASE_DIR=release/1.3.1.example  # 换成构建脚本打印的目录
 scp "$RELEASE_DIR/nian-server-linux-amd64" deploy/install.sh you@server:~/
 ssh you@server
 mv nian-server-linux-amd64 nian-server && chmod +x nian-server install.sh
@@ -97,7 +97,9 @@ sudo ./install.sh --domain nian.example.com --email you@example.com
 | macOS | 提供 Intel 与 Apple 芯片通用 DMG 的打包配置；正式分发须签名并公证 |
 | iOS / iPadOS 16+ | 提供 Xcode 工程；签名、上架和真机验收完成前不提供 IPA |
 
-是否已有可下载的版本，以 [Releases](../../releases) 为准。旧版 Windows 安装包没有代码签名；新的正式 Windows 发布要求 Authenticode 签名。`SHA256SUMS.txt` 可以验证文件是否完整，不替代发布者签名。检查更新在「我们 → 版本更新」；各平台安装、更新方式、通知限制与验收步骤见 [平台说明](docs/platforms.md)。
+安装包以 [Releases](../../releases) 的附件为准。正式 Windows 发布要求 Authenticode 签名；标为 **Windows 预览版** 的附件未签名，不属于稳定更新通道，不要为运行预览版而关闭系统防护。`SHA256SUMS.txt` 验证文件是否完整，不代替发布者签名。
+
+**更新。** 在「我们 → 版本更新」检查，也可以等应用打开后自动提醒。可以跳过一个版本或关闭自动检查。Android 用相同签名的 APK 覆盖安装；Linux 用系统安装器或替换 AppImage。只有受信任的 Windows 安装版才提供应用内下载，用户确认后才启动系统安装器。iOS、macOS 和浏览器也能查看版本；查询发布记录不表示该设备已有可安装的包。详见[平台说明](docs/platforms.md)和[版本记录](CHANGELOG.md)。
 
 ## 开发
 
@@ -142,4 +144,4 @@ docs/              协议文档与图
 
 目前没有双棘轮，密钥泄露后不能自愈；签名仍是经典的 Ed25519；心问答案的「封存」是官方客户端的展示规则。这些都写在协议文档里。iOS 未接入 APNs，不承诺后台实时收信；Android 后台守候也受系统权限和电池策略限制。
 
-安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。代码以 [MIT](LICENSE) 许可发布。
+欢迎按[贡献指南](CONTRIBUTING.md)提交修复。安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。代码以 [MIT](LICENSE) 许可发布。

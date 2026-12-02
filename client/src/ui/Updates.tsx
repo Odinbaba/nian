@@ -31,6 +31,7 @@ export function useReleaseUpdates(platform: Platform) {
   const pending = useRef<Promise<void> | null>(null);
   const installing = useRef(false);
   const nextCheck = useRef(0);
+  const failures = useRef(0);
 
   const check = useCallback(() => {
     if (pending.current) return pending.current;
@@ -39,11 +40,12 @@ export function useReleaseUpdates(platform: Platform) {
       setRelease(result);
       setCheckedAt(Date.now());
       setStatus('ready');
+      failures.current = 0;
       nextCheck.current = Date.now() + CHECK_INTERVAL;
     }, () => {
       setRelease(undefined);
       setStatus('error');
-      nextCheck.current = Date.now() + RETRY_INTERVAL;
+      nextCheck.current = Date.now() + Math.min(CHECK_INTERVAL, RETRY_INTERVAL * 2 ** Math.min(failures.current++, 8));
     }).finally(() => { pending.current = null; });
     return pending.current;
   }, [platform]);
@@ -90,7 +92,7 @@ export function useReleaseUpdates(platform: Platform) {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch { /* Preferences still work for this session. */ }
   };
   const newer = release && isNewer(release.version, APP_VERSION) ? release : undefined;
-  const notice = newer && (newer.files.length || newer.manualOnly || platform.release.target === 'web') && prefs.auto && prefs.skipped !== newer.version ? newer : undefined;
+  const notice = newer && prefs.auto && prefs.skipped !== newer.version ? newer : undefined;
   return {
     status, checkedAt, newer, notice, auto: prefs.auto, check, install, runInstaller,
     setAuto: (auto: boolean) => set({ ...prefs, auto }),
@@ -105,7 +107,7 @@ export function UpdateNotice({ onOpen }: { onOpen(): void }) {
   if (!updates.notice) return null;
   return (
     <aside className="update-notice" aria-label="版本更新">
-      <button className="update-link" onClick={onOpen}><I.download width={17} /> 念念 {updates.notice.version} 可更新</button>
+      <button className="update-link" onClick={onOpen}><I.download width={17} /> {updates.notice.files.length ? '有更新可用' : '有新版本'} · {updates.notice.version}</button>
       <button className="icon-btn" onClick={updates.skip} aria-label="暂不提醒这个版本"><I.close width={16} /></button>
     </aside>
   );
@@ -129,19 +131,23 @@ export function UpdatesSheet() {
   const result = {
     idle: '还没检查过。',
     checking: '正在读取发布信息…',
-    ready: newer ? (newer.manualOnly ? '发布渠道报告有新版。本构建只提供发布页，不直接下载安装包。' : available ? '这台设备有可下载的更新。' : target === 'ios' ? '有新版记录，但暂未提供 iPhone 或 iPad 安装包。' : '有新版记录，但当前渠道没有适合这台设备的安装包。') : '当前渠道没有比本机更新的版本。',
-    error: '无法读取或验证发布信息，没有使用上次的下载链接。可稍后重试，聊天不受影响。',
+    ready: newer ? (newer.manualOnly ? '有新版本了，可以到发布页查看。' : available ? '新版本已到，选下面适合这台设备的安装包。' : '有新版本说明，暂时没有适合这台设备的正式安装包。') : '已是当前渠道的最新版本。',
+    error: '这次没能确认版本信息。可以稍后重试，不影响收发来信。',
   }[status];
 
   return (
     <div className="update-sheet">
       <SheetHead title="版本更新" />
-      <div className="card update-status">
-        <div className="h-eyebrow">{platform.release.website ? '预设网站渠道' : 'GitHub 发布渠道'}</div>
-        <h3>当前版本 {APP_VERSION}</h3>
+      <div className="card update-status release-stamp">
+        <div className="release-stamp-head">
+          <div><div className="h-eyebrow">{platform.release.website ? '官网发布' : 'GitHub 发布'}</div><h3><small>本机版本</small> {APP_VERSION}</h3></div>
+          <span className="release-mark" aria-hidden="true"><I.knot width={32} /></span>
+        </div>
         <p className="small muted" role="status" aria-live="polite">{result}</p>
-        {checkedAt > 0 && <p className="small muted">上次成功检查 · {new Date(checkedAt).toLocaleString('zh-CN')}</p>}
-        <button className="btn" disabled={status === 'checking'} onClick={() => void updates.check()}>{status === 'checking' ? '检查中…' : '检查更新'}</button>
+        <div className="release-stamp-foot">
+          {checkedAt > 0 ? <time dateTime={new Date(checkedAt).toISOString()}>上次核对 · {new Date(checkedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time> : <span>版本检查不会读取聊天内容</span>}
+          <button className="btn" disabled={status === 'checking'} onClick={() => void updates.check()}>{status === 'checking' ? '检查中…' : status === 'error' ? '重新检查' : '检查更新'}</button>
+        </div>
       </div>
       {newer && (
         <div className="card update-status">
@@ -149,6 +155,7 @@ export function UpdatesSheet() {
           {!!available && <p className="small muted">{guidance}</p>}
           {online && (
             <>
+              {installStatus.state === 'downloading' && <progress className="release-progress" max={100} value={installStatus.percent} aria-label="安装包下载进度" />}
               <button className="btn primary" disabled={working} onClick={() => void updates.runInstaller(newer.version, installerReady)}>
                 {installStatus.state === 'downloading' ? `下载并校验中 · ${installStatus.percent}%` :
                   installStatus.state === 'opening' ? '正在打开安装程序…' : installerReady ? '退出念念并安装' : '在念念里下载'}

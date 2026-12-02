@@ -529,7 +529,14 @@
         /Linux.*(?:aarch64|arm64)/i.test(ua) ? ['linux-arm64', 'Linux'] :
           /Linux.*(?:x86_64|amd64)/i.test(ua) ? ['linux-x64', 'Linux'] : null;
     const card = platform && document.getElementById('dl-' + platform[0]);
-    if (!card?.getAttribute('href') || card.hidden) return;
+    if (!card?.getAttribute('href') || card.hidden) {
+      if (platform?.[0] === 'exe' && !$('#windows-preview').hidden) {
+        $('#cta').textContent = '了解 Windows 预览版';
+        $('#cta').href = '#windows-preview';
+        $('#cta').addEventListener('click', () => { $('#windows-preview').open = true; });
+      } else $('#cta').textContent = '查看设备支持';
+      return;
+    }
     card.classList.add('suggest');
     $('#cta').textContent = '下载 ' + platform[1] + ' 版';
     $('#cta').href = card.href;
@@ -561,11 +568,36 @@
         }
         if (f.sha256) {
           const li = document.createElement('li');
-          li.textContent = f.name + '  ' + f.sha256;
+          const name = document.createElement('b');
+          name.textContent = f.name;
+          const digest = document.createElement('code');
+          digest.textContent = f.sha256;
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.textContent = '复制';
+          copy.setAttribute('aria-label', `复制 ${f.name} 的 SHA-256`);
+          copy.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(f.sha256);
+              $('#copy-status').textContent = `已复制 ${f.name} 的文件指纹。`;
+            } catch {
+              const selection = getSelection();
+              const range = document.createRange();
+              range.selectNodeContents(digest);
+              selection?.removeAllRanges();
+              selection?.addRange(range);
+              $('#copy-status').textContent = '浏览器未允许复制，请手动复制选中的文件指纹。';
+            }
+          });
+          li.append(name, copy, digest);
           list.appendChild(li);
         }
       }
       if (!list.children.length) throw new Error('Download manifest is empty');
+      if ($('#dl-exe').hidden && $('#dl-portable').hidden && r.windowsPreview === true) {
+        $('#windows-preview-link').href = `https://github.com/Odinbaba/nian/releases/tag/v${v}-windows-preview.1`;
+        $('#windows-preview').hidden = false;
+      }
       if (!$('#dl-exe').hidden || !$('#dl-portable').hidden) {
         const signing = $('#windows-signing');
         signing.textContent = typeof r.windowsPublisher === 'string' && r.windowsPublisher.length > 0

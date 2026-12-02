@@ -31,13 +31,18 @@ app.whenReady().then(async () => {
         return {
           version: document.querySelector('#download-version').textContent,
           href: document.querySelector('#cta').getAttribute('href'),
+          preview: document.querySelector('#windows-preview-link').getAttribute('href'),
+          hashes: [...document.querySelectorAll('#sha-list code')].map(c => c.textContent),
           cards: await Promise.all(cards.map(async c => [c.id.slice(3), new URL(c.href).pathname, Number((await fetch(c.href, { method: 'HEAD' })).headers.get('content-length'))])),
           overflow: document.documentElement.scrollWidth-innerWidth
         };
       })()`);
       const recommended = json.files[platform]?.name;
       assert(view.version.endsWith(json.version));
-      assert(view.href.endsWith(recommended ? '/download/' + recommended : '#download'), `Wrong CTA for ${ua}`);
+      const expected = recommended ? '/download/' + recommended : platform === 'exe' && json.windowsPreview ? '#windows-preview' : '#download';
+      assert(view.href.endsWith(expected), `Wrong CTA for ${ua}`);
+      if (json.windowsPreview) assert.equal(view.preview, `https://github.com/Odinbaba/nian/releases/tag/v${json.version}-windows-preview.1`);
+      assert.deepEqual(view.hashes.sort(), Object.values(json.files).map(f => f.sha256).sort());
       assert.equal(view.cards.length, Object.keys(json.files).length);
       for (const [id, path, size] of view.cards) {
         assert.equal(path, new URL('download/' + json.files[id].name, root).pathname);

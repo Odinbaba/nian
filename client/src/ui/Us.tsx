@@ -512,7 +512,7 @@ export function Us() {
       </Group>
 
       <Group title="关于">
-        <Row icon={<I.download />} title="版本更新" hint={updates.newer?.files.length ? `有新版 ${updates.newer.version} · 当前 ${APP_VERSION}` : `当前 ${APP_VERSION} · 检查与下载`} onClick={() => sheet(<UpdatesSheet />)} />
+        <Row icon={<I.download />} title="版本更新" hint={updates.newer ? `有新版 ${updates.newer.version} · 当前 ${APP_VERSION}` : `当前 ${APP_VERSION} · 检查与下载`} onClick={() => sheet(<UpdatesSheet />)} />
         <Row icon={<I.globe />} title="服务器" hint={<span className="mono">{engine.session.server}</span>} />
         <Row
           icon={<I.download />}

@@ -238,6 +238,11 @@
             <a class="dl-card" id="dl-deb-arm64" hidden><span class="os">Linux · ARM64</span><b>Debian 安装包</b><small>Debian / Ubuntu</small><span class="go">下载 DEB</span></a>
           </div>
           <p class="note" id="download-status" role="status">正在读取下载列表…</p>
+          <details class="preview-note" id="windows-preview" hidden>
+            <summary>找 Windows 版？ <span>预览渠道</span></summary>
+            <p>Windows 预览版尚未取得受信任的发布者签名，不提供应用内安装。若系统或单位策略要求签名，请等正式版，不要关闭安全防护。</p>
+            <a id="windows-preview-link">查看版本说明与预览包 →</a>
+          </details>
           <noscript><p class="note">请启用 JavaScript 查看本站安装包，或前往 <a href="https://github.com/Odinbaba/nian/releases">GitHub Releases</a>。</p></noscript>
           <p class="note">iPhone / iPad 暂未开放下载。</p>
           <ol class="steps">
@@ -246,11 +251,12 @@
             <li><b>对上四个小图案</b>线就系上了</li>
           </ol>
           <p class="note" id="windows-signing" hidden></p>
-          <p class="note">新版可在「我们 → 版本更新」检查。安装前请<a href="#verify" id="verify-link">核对校验值</a>；Windows 还应核对发布者。SHA-256 不替代代码签名。</p>
+          <p class="note">安装前可以<a href="#verify" id="verify-link">核对文件指纹</a>。它用来检查文件是否完整，不代替系统的发布者签名。</p>
           <details class="verify" id="verify">
-            <summary>文件校验值（SHA-256）</summary>
+            <summary>文件指纹 <span>SHA-256</span></summary>
             <ul id="sha-list"><li>…</li></ul>
-            <a href="download/SHA256SUMS.txt">SHA256SUMS.txt</a>
+            <a href="download/SHA256SUMS.txt">下载完整校验清单 ↓</a>
+            <span class="verify-feedback" id="copy-status" role="status"></span>
           </details>
         </section>
 
@@ -273,7 +279,8 @@
           <details><summary>需要注册账号吗？</summary><p>不需要。打开就能用，不要手机号，也不要邮箱。名字只给和你系上线的人看。</p></details>
           <details><summary>对方可以用不同的系统吗？</summary><p>可以。只要两台设备都能连接同一个念念服务器，就能配对。各平台的安装包以上面的下载区为准。</p></details>
           <details><summary>换了新手机，记录还在吗？</summary><p>旧设备还能用，就在「我们 → 我的设备 → 关联新设备」迁移记录。恢复码只能找回身份，不是记录备份。</p></details>
-          <details><summary>会不会一直弹窗打扰我？</summary><p>不会。可以设勿扰时段、每小时弹窗上限、紧急次数上限。超出的念会静静收着，不会丢。</p></details>
+          <details><summary>有新版本时，怎么更新？</summary><p>从 1.3 系列起，打开念念后会定期检查版本。到「我们 → 版本更新」也能手动检查、关闭提醒或前往发布页。Android 请用同一签名的 APK 覆盖安装；Linux 通过系统安装器或替换 AppImage 更新。从 1.1.1 升级需要先手动下载，不必先卸载。</p></details>
+          <details><summary>会不会一直弹窗打扰我？</summary><p>可以设勿扰时段、每小时弹窗上限和紧急次数上限。超出的念会静静收着，不会丢。</p></details>
           <details><summary>只能和恋人用吗？</summary><p>不只。家人、挚友都可以各系一根线，每根线互不相通。</p></details>
           <details><summary>收费吗？</summary><p>免费，没有广告，也没有会员。</p></details>
         </section>

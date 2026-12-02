@@ -9,7 +9,8 @@ import { artifactNames, manifestProof } from '../client/electron/release-manifes
 const { version } = JSON.parse(readFileSync(new URL('../client/package.json', import.meta.url), 'utf8'));
 const args = process.argv.slice(2);
 const publicRelease = args.includes('--public');
-const [source, destination] = args.filter(arg => arg !== '--public').map((path) => resolve(path));
+const windowsPreview = args.includes('--link-windows-preview');
+const [source, destination] = args.filter(arg => arg !== '--public' && arg !== '--link-windows-preview').map((path) => resolve(path));
 if (!source || !destination) throw new Error('Usage: node scripts/stage-downloads.mjs <artifacts> <download-dir> [--public]');
 
 const candidates = artifactNames(version);
@@ -34,6 +35,7 @@ for (const [platform, name] of Object.entries(candidates)) {
 if (!input.length) throw new Error(`No ${version} packages in ${source}`);
 
 const exes = input.filter(f => f.platform === 'exe' || f.platform === 'portable');
+if (windowsPreview && (exes.length || !publicRelease || !origin)) throw new Error('A preview link is only valid for a signed site channel without Windows binaries');
 function verifyWindows(paths) {
   const { NIAN_RELEASE_KEY_FILE, NIAN_RELEASE_KEY_PASSWORD, ...env } = process.env;
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File',
@@ -63,6 +65,7 @@ for (const { platform, name, from } of input) {
   files[platform] = { name, size, sha256: hash.digest('hex') };
 }
 const manifest = { version, date: new Date().toISOString(), files, windowsPublisher: publicRelease && exes.length ? process.env.NIAN_WINDOWS_PUBLISHER : null };
+if (windowsPreview) manifest.windowsPreview = true;
 if (publicRelease) {
   if (exes.length) verifyWindows(exes.map(f => join(destination, f.name)));
   const doc = origin ? manifest : {

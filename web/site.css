@@ -1719,7 +1719,15 @@ body.intro:not(.js) .knot path {
   color: var(--ink3);
 }
 .verify summary {
-  display: none;
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--ink2);
+}
+.verify summary span, .preview-note summary span {
+  margin-inline-start: 6px;
+  font: 11px/1.8 var(--sans);
+  letter-spacing: .08em;
+  color: var(--ink2);
 }
 .verify ul {
   list-style: none;
@@ -1731,8 +1739,33 @@ body.intro:not(.js) .knot path {
   font-family: Consolas, 'Cascadia Code', monospace;
   word-break: break-all;
 }
-.verify li + li {
-  margin-top: 6px;
+.verify li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding-block: 8px;
+}
+.verify li + li { border-top: 1px dashed var(--line2); }
+.verify li b { color: var(--ink); }
+.verify li code { grid-column: 1/-1; color: var(--ink2); user-select: all; }
+.verify li button { padding: 8px 12px; border: 1px solid var(--line2); border-radius: 12px; background: var(--glass); cursor: pointer; }
+.verify-feedback { display: block; color: var(--ink2); margin-block: 6px; }
+.preview-note {
+  max-width: 680px;
+  margin: 22px auto 0;
+  padding: 14px 20px;
+  text-align: left;
+  border: 1px solid var(--line2);
+  border-radius: 18px;
+  background: radial-gradient(ellipse at 0 0, rgba(255, 170, 110, .09), transparent 75%), var(--glass);
+}
+.preview-note summary { cursor: pointer; }
+.preview-note p { margin: 10px 0; color: var(--ink2); font-size: 14px; }
+.preview-note a { text-decoration: underline; text-underline-offset: 4px; }
+.download :focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 4px;
 }
 .verify > a {
   color: var(--ink2);
