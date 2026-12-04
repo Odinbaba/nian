@@ -524,6 +524,7 @@
   })();
 
   // ------------------------------------------------------------------ download metadata
+  const RELEASES = 'https://github.com/Odinbaba/nian/releases';
   function recommend() {
     const ua = navigator.userAgent;
     const appleMobile = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
@@ -543,7 +544,7 @@
     }
     const link = platform && document.getElementById('dl-' + platform[0]);
     if (!link?.getAttribute('href') || link.hidden) {
-      $('#cta').textContent = '查看设备支持';
+      $('#cta').textContent = $('#download-status').classList.contains('failed') ? '去 GitHub 下载' : '查看设备支持';
       return;
     }
     link.closest('.dl-card').classList.add('suggest');
@@ -610,7 +611,7 @@
         const channel = 'download/preview/windows/';
         $('#platform-windows').hidden = $('#windows-warning').hidden = false;
         const fallback = $('#windows-preview-link');
-        fallback.href = 'https://github.com/Odinbaba/nian/releases';
+        fallback.href = RELEASES;
         fallback.hidden = false;
         try {
           const res = await fetch(channel + 'latest.json', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) });
@@ -641,7 +642,19 @@
       status.hidden = true;
     } catch {
       list.textContent = '暂时无法读取校验值。下载前请核对 SHA256SUMS.txt。';
-      status.textContent = '暂时没拿到下载列表，请刷新页面再试。';
+      status.textContent = '本站的下载列表暂时没取到。';
+      const mirror = document.createElement('a');
+      mirror.href = RELEASES;
+      mirror.rel = 'noopener';
+      mirror.textContent = '去 GitHub Releases 下载';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'retry';
+      retry.textContent = '再试一次';
+      retry.addEventListener('click', () => location.reload());
+      status.append(document.createElement('br'), mirror, retry);
+      status.classList.add('failed');
+      $('#cta').href = RELEASES;
     }
     recommend();
   })();

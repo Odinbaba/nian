@@ -1706,6 +1706,26 @@ body.intro:not(.js) .knot path {
   color: var(--ink2);
   border-bottom: 1px dashed var(--line2);
 }
+.note.failed {
+  line-height: 2.2;
+}
+.note.failed a {
+  margin-left: 0;
+}
+.note .retry {
+  margin-left: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink3);
+  cursor: pointer;
+  border-bottom: 1px dashed var(--line2);
+}
+.note .retry:hover,
+.note .retry:focus-visible {
+  color: var(--ink2);
+}
 .verify {
   max-width: 900px;
   margin: 14px auto 0;
