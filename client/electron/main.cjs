@@ -15,6 +15,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { DockQueue, hitSurface, validRegions } = require('./dock-model.cjs');
 const { createWindowsUpdater, verifyInstaller } = require('./windows-updates.cjs');
+const { createAiVault } = require('./yuelao.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const ORIGIN = 'app://nian';
@@ -670,6 +671,11 @@ function ipc() {
   ipcMain.handle('dock-get', () => dockPrefs.enabled);
   ipcMain.handle('dock-set', (e, v) => fromMain(e) && setDockEnabled(!!v));
   ipcMain.handle('version', () => app.getVersion());
+  const ai = createAiVault({ file: path.join(app.getPath('userData'), 'yuelao.json'), safeStorage, fetch: (u, o) => net.fetch(u, o), linux: LINUX });
+  ipcMain.handle('ai-get', (e) => (fromMain(e) ? ai.get() : null));
+  ipcMain.handle('ai-set', (e, s, key) => (fromMain(e) ? ai.set(s, key) : Promise.reject(new Error('Not allowed'))));
+  ipcMain.handle('ai-send', (e, req) => (fromMain(e) ? ai.send(req) : Promise.reject(new Error('Not allowed'))));
+  ipcMain.handle('ai-page', (e, url) => (fromMain(e) ? ai.page(url) : Promise.reject(new Error('Not allowed'))));
   ipcMain.handle('save-file', async (e, name, dataUrl) => {
     if (!fromMain(e) || typeof dataUrl !== 'string') return false;
     const m = dataUrl.match(/^data:([^;,]+)(;charset=[^;,]+)?(;base64)?,(.*)$/s);

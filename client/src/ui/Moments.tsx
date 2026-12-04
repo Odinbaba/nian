@@ -6,6 +6,7 @@ import { burst } from './fx';
 import { I } from './icons';
 import { Avatar, Empty, Seg, SheetHead, Stagger, spring, useApp, useNow } from './kit';
 import { KnotRope } from './Knots';
+import { ShiNang, YueLaoMonth } from './YueLao';
 import { QuestionArchive } from './Question';
 
 const DAY = 86400e3;
@@ -275,7 +276,10 @@ export function Moments() {
           </span>
         </div>
         <KnotRope bond={bond} now={now} />
+        <YueLaoMonth bond={bond} />
       </div>
+
+      <ShiNang bond={bond} />
 
       <div className="section">
         <div className="section-h">

@@ -114,6 +114,29 @@ export async function seedDemo(engine: Engine) {
           : { key: 'demo-t', kind: 'thought', title: '小禾', body: '今天降温了，出门记得穿外套 🧣', emoji: '🐻', effect: 'hearts', from: P, tid: t1, at: now };
       engine.dispatchEvent(new CustomEvent('alert', { detail }));
     }, 1800);
+  // 月老: both said yes; a few notes and lines already in the margins.
+  const allScopes = ['question', 'polish', 'remind', 'notes', 'web'] as const;
+  for (const pid of [me, P]) engine.recs.set(`aic:${bond.id}:${pid}`, { id: `aic:${bond.id}:${pid}`, type: 'aiconsent', bond: bond.id, by: pid, at: now, ts: now, dev: 'demo', data: { on: true, scopes: [...allScopes] } } as Rec);
+  const note = (kind: 'q' | 'month', key: string, text: string) => engine.recs.set(`ain:${kind}:${bond.id}:${key}:${P}`, { id: `ain:${kind}:${bond.id}:${key}:${P}`, type: 'ainote', bond: bond.id, by: P, at: now, ts: now - 3600e3, dev: 'demo', data: { kind, key, text } } as Rec);
+  note('q', q(1), '一个记得雨，一个记得等。');
+  note('q', q(2), '海与小城，原是一处归程。');
+  const month = `${new Date(now).getFullYear()}-${String(new Date(now).getMonth() + 1).padStart(2, '0')}`;
+  note('month', month, '这个月结了二十三个结，断过两回，又都续上了。有三次，你们在同一刻想起彼此。降温那天，一句穿外套，比什么都暖。');
+  const verse = (text: string, author: string, title: string, topic: string) => rec('verse', P, now - 86400e3, { text, author, title, url: 'https://example.com/', topic });
+  verse('晚来天欲雪，能饮一杯无', '白居易', '问刘十九', '小雪');
+  verse('柴门闻犬吠，风雪夜归人', '刘长卿', '逢雪宿芙蓉山主人', '大雪');
+  verse('绿蚁新醅酒，红泥小火炉', '白居易', '问刘十九', '小雪');
+  verse('忽如一夜春风来，千树万树梨花开', '岑参', '白雪歌送武判官归京', '大雪');
+  (engine as unknown as { demoVault: unknown }).demoVault = {
+    get: async () => ({ provider: 'gemini', model: 'gemini-2.5-flash', web: true, hasKey: true }),
+    set: async () => undefined,
+    page: async () => '',
+    send: async (req: { body: string }) => {
+      const b = req.body;
+      const text = b.includes('文言') ? '已至家中，勿念。' : b.includes('四个字') ? '月老在此。' : b.includes('短笺') ? '这个月，线一直连着。' : '慢慢来，我在。';
+      return { status: 200, text: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }) };
+    },
+  };
   engine.start = () => undefined;
 }
 

@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import type { NativeItem, PlatformHooks } from '../core/engine';
 import { unb64 } from '../core/bytes';
 import type { Alert } from '../core/types';
+import type { AiHttp, AiVault } from '../core/yuelao';
 import { webDataKey } from './web-key';
 import { MAX_METADATA, releaseSource, type ReleaseSource } from './releases';
 
@@ -67,6 +68,7 @@ interface DesktopBridge {
   dockState(s: DockState): void;
   getDock(): Promise<boolean>;
   setDock(v: boolean): Promise<void>;
+  ai?: AiVault;
 }
 
 interface MobileNative {
@@ -139,8 +141,33 @@ export interface Platform extends PlatformHooks {
   setBadge(n: number): void;
   minimize?(): void;
   dock?: { push(s: DockState): void; get(): Promise<boolean>; set(v: boolean): Promise<void> };
+  /** 月老 transport. Desktop: the main process holds the key. Elsewhere the caller keeps it sealed and fills it in. */
+  ai?: { vault?: AiVault; http?(req: AiHttp): Promise<{ status: number; text: string }>; page?(url: string): Promise<string> };
   keyProtection: string;
   name: string;
+}
+
+// ---------------------------------------------------------------- 月老 transport
+
+const asText = (d: unknown) => (typeof d === 'string' ? d : JSON.stringify(d ?? ''));
+async function webHttp(req: AiHttp) {
+  const res = await fetch(req.url, { method: 'POST', headers: req.headers, body: req.body, credentials: 'omit', signal: AbortSignal.timeout(90e3) });
+  return { status: res.status, text: await res.text() };
+}
+async function webPage(url: string) {
+  const res = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15e3) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+async function nativeHttp(req: AiHttp) {
+  const r = await CapacitorHttp.post({ url: req.url, headers: req.headers, data: JSON.parse(req.body), connectTimeout: 20e3, readTimeout: 90e3 });
+  return { status: r.status, text: asText(r.data) };
+}
+async function nativePage(url: string) {
+  if (!url.startsWith('https://')) throw new Error('https only');
+  const r = await CapacitorHttp.get({ url, responseType: 'text', connectTimeout: 15e3, readTimeout: 15e3 });
+  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`);
+  return asText(r.data);
 }
 
 // ---------------------------------------------------------------- factory
@@ -170,6 +197,7 @@ export async function createPlatform(): Promise<Platform> {
         caps.arch === 'arm64' ? 'linux-arm64' : caps.arch === 'x64' ? 'linux-x64' : 'linux-other', () => d.releaseSite()),
       onlineUpdate: caps.inAppUpdate ? { download: (version) => d.releaseDownload(version), install: (version) => d.releaseInstall(version), onProgress: (cb) => d.onReleaseProgress(cb) } : undefined,
       setBadge: (n) => d.setBadge(n),
+      ai: d.ai ? { vault: d.ai } : undefined,
       dock: caps.dock ? { push: (s) => d.dockState(s), get: () => d.getDock(), set: (v) => d.setDock(v) } : undefined,
     };
   }
@@ -279,6 +307,7 @@ export async function createPlatform(): Promise<Platform> {
         return typeof result.data === 'string' ? JSON.parse(text) : result.data;
       }),
       setBadge: () => undefined,
+      ai: { http: nativeHttp, page: nativePage },
     };
   }
 
@@ -309,6 +338,7 @@ export async function createPlatform(): Promise<Platform> {
     openExternal: (u) => void window.open(u, '_blank', 'noopener'),
     release: releaseSource('web'),
     setBadge: () => undefined,
+    ai: { http: webHttp, page: webPage },
   };
 }
 

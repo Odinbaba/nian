@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { inspire } from '../core/copy';
 import { guessEmoji, parseReminder } from '../core/nlp';
+import { Seal } from './YueLao';
 import { dayKey, describeMoment, describeSchedule, fmtHM, nextOccurrence, relTime } from '../core/schedule';
 import type { Rec, ReminderData, Schedule, Target } from '../core/types';
 import { I } from './icons';
@@ -383,7 +384,9 @@ function Detail({ r }: { r: Rec<'reminder'> }) {
 }
 
 export function Reminders() {
-  const { engine, sheet, toast } = useApp();
+  const { engine, sheet, toast, yl } = useApp();
+  const [ylCan, setYlCan] = useState(false);
+  const [asking, setAsking] = useState(false);
   const now = useNow();
   const me = engine.me!.pid;
   const bond = engine.primary;
@@ -406,6 +409,20 @@ export function Reminders() {
     await engine.put('reminder', parsed.target === 'me' ? null : bond!.id, { title: parsed.title, emoji: parsed.emoji, targets: targetsFor(parsed.target, me, bond?.pid), schedule: parsed.schedule!, pre: parsed.pre, ritual: parsed.ritual });
     toast(parsed.target === 'me' ? '已记下' : '已嘱托');
     setQ('');
+  };
+
+  useEffect(() => void yl.can(bond, 'remind').then(setYlCan), [yl, bond]);
+  const askYueLao = async () => {
+    setAsking(true);
+    try {
+      const draft = await yl.remind(q.trim());
+      if (!draft) throw new Error('unparsed');
+      sheet(<Composer initial={{ ...parsed!, ...draft, schedule: draft.schedule ?? parsed?.schedule ?? undefined }} />);
+    } catch {
+      toast('月老也没看明白，请手动补全。');
+    } finally {
+      setAsking(false);
+    }
   };
 
   const pname = bond?.profile.name ?? 'TA';
@@ -449,8 +466,14 @@ export function Reminders() {
                 ))}
                 {parsed.ritual && <span className="chip sm">🔥 仪式</span>}
               </div>
-              <div className="small muted" style={{ padding: '2px 10px 6px' }}>
-                时间和对象在本机解析；发给对方时，提醒会加密。
+              <div className="row between" style={{ padding: '2px 10px 6px', gap: 8 }}>
+                <span className="small muted">时间和对象在本机解析；发给对方时，提醒会加密。</span>
+                {ylCan && !parsed.confident && (
+                  <button className="yl-polish-btn" disabled={asking} onClick={() => void askYueLao()}>
+                    <Seal small />
+                    {asking ? '斟酌中' : '请月老看看'}
+                  </button>
+                )}
               </div>
             </motion.div>
           )}

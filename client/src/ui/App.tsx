@@ -1,9 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Engine } from '../core/engine';
 import { KNOT_THOUGHT, PRESETS } from '../core/copy';
 import { cleanHold, holdBuzz, holdText } from '../core/hold';
 import type { Alert } from '../core/types';
+import type { AiVault } from '../core/yuelao';
+import { YueLao, sealedVault } from '../core/yuelao-run';
 import type { IslandAction, Platform } from '../platform';
 import { buildDockState } from './dockState';
 import { burst, chime, mountFx } from './fx';
@@ -88,6 +90,25 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
   const [unread, setUnread] = useState(0);
   const { toast, view: toasts } = useToasts();
   const updates = useReleaseUpdates(platform);
+  const yl = useMemo(() => {
+    const demo = DEMO ? (engine as unknown as { demoVault?: AiVault }).demoVault : undefined;
+    const refuse = () => Promise.reject(new Error('unavailable'));
+    return new YueLao(engine, demo ?? platform.ai?.vault ?? sealedVault(engine, platform.ai?.http ?? refuse, platform.ai?.page ?? refuse));
+  }, [engine, platform]);
+  // 诗囊: at most once a day, and only where both people allowed 月老 to go online.
+  useEffect(() => {
+    if (DEMO) return;
+    const run = () => {
+      const b = engine.primary;
+      if (b && engine.status === 'online') void yl.collect(b).catch(() => undefined);
+    };
+    const first = setTimeout(run, 30e3);
+    const again = setInterval(run, 3 * 3600e3);
+    return () => {
+      clearTimeout(first);
+      clearInterval(again);
+    };
+  }, [engine, yl]);
   const checkUpdates = updates.check;
   const sheetRef = useRef<ReactNode | null>(null);
   const tabRef = useRef(tab);
@@ -245,7 +266,7 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       setSheet(<Tied bond={engine.primary} onDone={() => setSheet(null)} />);
   }, [engine]);
 
-  const ctx: Ctx = { engine, toast, sheet: setSheet, tab, setTab, platform, updates };
+  const ctx: Ctx = { engine, toast, sheet: setSheet, tab, setTab, platform, updates, yl };
 
   let body: ReactNode;
   if (engine.revoked) body = <Revoked engine={engine} />;

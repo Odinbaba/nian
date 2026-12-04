@@ -8,6 +8,8 @@ import { I } from './icons';
 import { Avatar, KnotMark, Seg, SheetHead, Toggle, copyText, useApp } from './kit';
 import { InviteFlow, JoinFlow } from './Pairing';
 import { SafetyCode, useCorpus, usesVerse } from './Verse';
+import { Seal, YueLaoSheet, useConsent } from './YueLao';
+import { SCOPE_LABEL, effectiveScopes } from '../core/yuelao';
 import { UpdatesSheet } from './Updates';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -340,6 +342,7 @@ export function Us() {
   const { engine, sheet, toast, platform, updates } = useApp();
   const me = engine.me!;
   const bond = engine.primary;
+  const yl = useConsent(bond);
   const st = engine.settings;
   const [auto, setAuto] = useState<boolean | null>(null);
   const [exact, setExact] = useState<boolean | null>(null);
@@ -385,6 +388,15 @@ export function Us() {
       <Group title="我">
         <Row icon={<span style={{ fontSize: 18 }}>{me.profile.avatar}</span>} title={me.profile.name} hint="名字、头像与主题色" onClick={() => sheet(<ProfileSheet />)} />
         <Row icon={<I.device />} title="我的设备" hint={`${me.devices.length} 台 · 多设备同时在线`} onClick={() => sheet(<DevicesSheet />)} />
+      </Group>
+
+      <Group title="月老">
+        <Row
+          icon={<Seal small />}
+          title="月老"
+          hint={yl === 'on' ? `在场 · ${[...effectiveScopes(engine, bond!)].map((s) => SCOPE_LABEL[s]).join('、')}` : yl === 'asked' ? `等${bond!.profile.name}同意` : yl === 'invited' ? `${bond!.profile.name}邀请了你` : '自带密钥 · 两个人都同意才在场'}
+          onClick={() => sheet(<YueLaoSheet />)}
+        />
       </Group>
 
       <Group title="更多的线">

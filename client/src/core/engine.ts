@@ -639,6 +639,8 @@ export class Engine extends EventTarget {
     const bond = this.activeBonds.find((b) => b.id === r.bond && b.pid === from);
     if (!bond) return false;
     if (r.type === 'bondmeta') return r.id === `bondmeta:${bond.id}`;
+    if (r.type === 'aiconsent') return r.by === from && r.id === `aic:${bond.id}:${from}`;
+    if (r.type === 'ainote') return r.by === from && r.id.endsWith(`:${from}`);
     const prev = this.recs.get(r.id);
     return r.by === from && (!prev || prev.by === from);
   }
@@ -759,6 +761,14 @@ export class Engine extends EventTarget {
     return out.sort((a, b) => b.ts - a.ts);
   }
 
+  /** Device-local, sealed, never synced (e.g. 月老 settings on phones). */
+  local<T>(k: string) {
+    return this.kv.get<T>('local:' + k);
+  }
+  setLocal(k: string, v: unknown) {
+    return v === undefined ? this.kv.del('local:' + k) : this.kv.set('local:' + k, v);
+  }
+
   nameOf(pid: string) {
     if (pid === this.me?.pid) return this.me.profile.name;
     return this.bonds.find((b) => b.pid === pid)?.profile.name ?? 'TA';
@@ -775,8 +785,8 @@ export class Engine extends EventTarget {
     return this.recs.get(`presence:${pid}`)?.at;
   }
 
-  async sendThought(bond: string, text = KNOT_THOUGHT.text, effect = KNOT_THOUGHT.effect, preset?: string, urgent = false, hold?: number) {
-    const r = await this.put('thought', bond, { text: text.slice(0, 500), effect, preset, urgent, hold: cleanHold(hold) });
+  async sendThought(bond: string, text = KNOT_THOUGHT.text, effect = KNOT_THOUGHT.effect, preset?: string, urgent = false, hold?: number, ai = false) {
+    const r = await this.put('thought', bond, { text: text.slice(0, 500), effect, preset, urgent, hold: cleanHold(hold), ai: ai || undefined });
     this.resonate(r);
     return r;
   }

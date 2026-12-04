@@ -49,4 +49,10 @@ contextBridge.exposeInMainWorld('nianDesktop', {
   dockState: (s) => ipcRenderer.send('dock-state', JSON.parse(JSON.stringify(s))),
   getDock: () => ipcRenderer.invoke('dock-get'),
   setDock: (v) => ipcRenderer.invoke('dock-set', !!v),
+  ai: {
+    get: () => ipcRenderer.invoke('ai-get'),
+    set: (s, key) => ipcRenderer.invoke('ai-set', s == null ? null : JSON.parse(JSON.stringify(s)), key),
+    send: (req) => ipcRenderer.invoke('ai-send', JSON.parse(JSON.stringify(req))),
+    page: (url) => ipcRenderer.invoke('ai-page', String(url)),
+  },
 });

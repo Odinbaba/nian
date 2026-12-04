@@ -67,6 +67,8 @@ export interface ThoughtData {
   urgent?: boolean;
   /** How long the 念 was held, in ms (念有长短). */
   hold?: number;
+  /** Worded with 月老's help — shown to the reader, out of honesty. */
+  ai?: boolean;
 }
 
 export interface ReminderData {
@@ -127,6 +129,30 @@ export interface PresenceData {
   until?: number;
 }
 
+export type AiScope = 'question' | 'polish' | 'remind' | 'notes' | 'web';
+
+/** One person's yes/no to 月老 in a bond. It is only active when both say yes. */
+export interface AiConsentData {
+  on: boolean;
+  scopes: AiScope[];
+}
+
+/** A red marginal note from 月老 (心问 批语, 结绳小记). */
+export interface AiNoteData {
+  kind: 'q' | 'month';
+  key: string; // day or month
+  text: string;
+}
+
+/** 诗囊: a line of old verse found on the web, kept only if it was really on its source page. */
+export interface VerseData {
+  text: string;
+  author: string;
+  title: string;
+  url: string;
+  topic?: string;
+}
+
 export interface BondMetaData {
   since?: string;
   relation: Relation;
@@ -144,6 +170,9 @@ export interface RecMap {
   profile: Profile;
   presence: PresenceData;
   bondmeta: BondMetaData;
+  aiconsent: AiConsentData;
+  ainote: AiNoteData;
+  verse: VerseData;
 }
 export type RecType = keyof RecMap;
 

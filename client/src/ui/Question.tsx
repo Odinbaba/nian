@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QUESTIONS, questionIndex } from '../core/copy';
 import { dayKey } from '../core/schedule';
 import type { Bond, Rec } from '../core/types';
 import { burst } from './fx';
 import { Avatar, spring, useApp } from './kit';
+import { effectiveScopes, noteFor } from '../core/yuelao';
+import { ZhuPi } from './YueLao';
 
 function Bubble({ who, text, color, avatar, sealed, hint }: { who: string; text?: string; color: string; avatar: string; sealed?: boolean; hint?: string }) {
   return (
@@ -31,7 +33,7 @@ function Bubble({ who, text, color, avatar, sealed, hint }: { who: string; text?
 
 /** 心问 · today's shared question. An answer stays sealed until the other person answers too. */
 export function DailyQuestion({ bond, now }: { bond: Bond; now: number }) {
-  const { engine, toast } = useApp();
+  const { engine, toast, yl } = useApp();
   const me = engine.me!;
   const day = dayKey(now);
   const q = questionIndex(day);
@@ -40,6 +42,12 @@ export function DailyQuestion({ bond, now }: { bond: Bond; now: number }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const d = new Date(now);
+  const note = noteFor(engine, bond.id, 'q', day);
+  const scopes = effectiveScopes(engine, bond);
+  const epigraph = scopes.has('question') ? engine.list('verse', bond.id).find((v) => Date.now() - v.ts < 3 * 86400e3) : undefined;
+  useEffect(() => {
+    if (mine && theirs && !note) void yl.questionNote(bond, day).catch(() => undefined);
+  }, [mine, theirs, note, yl, bond, day]);
 
   const submit = async (e: React.MouseEvent) => {
     if (!text.trim()) return;
@@ -68,6 +76,12 @@ export function DailyQuestion({ bond, now }: { bond: Bond; now: number }) {
           {d.getMonth() + 1}月{d.getDate()}日
         </span>
       </div>
+      {epigraph && (
+        <div className="q-epigraph serif">
+          {epigraph.data.text}
+          <small>{epigraph.data.author}</small>
+        </div>
+      )}
       <div className="q-text serif">{QUESTIONS[q]}</div>
       {!mine ? (
         <>
@@ -83,6 +97,7 @@ export function DailyQuestion({ bond, now }: { bond: Bond; now: number }) {
         <div className="col" style={{ gap: 10, marginTop: 14, position: 'relative' }}>
           <Bubble who="我" text={mine.data.text} color={me.profile.color} avatar={me.profile.avatar} />
           <Bubble who={bond.profile.name} text={theirs?.data.text} color={bond.profile.color} avatar={bond.profile.avatar} sealed={!theirs} hint={`等 ${bond.profile.name} 落笔`} />
+          {theirs && note && <ZhuPi text={note.data.text} delay={0.5} />}
         </div>
       )}
     </motion.div>
@@ -116,6 +131,7 @@ export function QuestionArchive({ bond }: { bond: Bond }) {
             <div className="col" style={{ gap: 8 }}>
               <Bubble who="我" text={e.mine?.data.text ?? '没有作答'} color={engine.me!.profile.color} avatar={engine.me!.profile.avatar} />
               <Bubble who={bond.profile.name} text={e.theirs?.data.text} color={bond.profile.color} avatar={bond.profile.avatar} sealed={!e.theirs || !e.mine} hint={!e.theirs ? 'TA 没有作答' : '那天你没写，所以看不见'} />
+              {e.mine && e.theirs && noteFor(engine, bond.id, 'q', day) && <ZhuPi text={noteFor(engine, bond.id, 'q', day)!.data.text} />}
             </div>
           </div>
         );

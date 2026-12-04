@@ -9,6 +9,7 @@ import { I } from './icons';
 import { Avatar, Empty, SheetHead, Stagger, Thread, Toggle, spring, useApp, useNow, type ThreadHandle } from './kit';
 import { InviteFlow, JoinFlow } from './Pairing';
 import { DailyQuestion } from './Question';
+import { Seal, YueLaoInvite, YueLaoNudge, YueLaoSheet, useConsent } from './YueLao';
 
 function greeting(h: number) {
   if (h < 5) return '夜深了';
@@ -244,15 +245,48 @@ const EFFECTS = [
   { v: 'rain', e: '🌧️', l: '小雨' },
 ];
 
-export function ComposeThought({ bond, onSent }: { bond: Bond; onSent(effect: string): void }) {
-  const { engine, sheet } = useApp();
-  const [text, setText] = useState('');
+export function ComposeThought({ bond, onSent, initial = '', aiDraft = false }: { bond: Bond; onSent(effect: string): void; initial?: string; aiDraft?: boolean }) {
+  const { engine, sheet, yl, toast } = useApp();
+  const [text, setText] = useState(initial);
+  const [canPolish, setCanPolish] = useState(false);
+  const [orig, setOrig] = useState<string | null>(aiDraft ? '' : null);
+  const [polishing, setPolishing] = useState(false);
+  useEffect(() => void yl.can(bond, 'polish').then(setCanPolish), [yl, bond]);
+  const polish = async () => {
+    setPolishing(true);
+    try {
+      const out = await yl.polish(text.trim());
+      if (out) {
+        setOrig(text);
+        setText(out);
+      }
+    } catch {
+      toast('月老这会儿没有回音。');
+    } finally {
+      setPolishing(false);
+    }
+  };
   const [effect, setEffect] = useState('hearts');
   const [urgent, setUrgent] = useState(false);
   return (
     <div>
       <SheetHead title={`写给 ${bond.profile.name}`} />
       <textarea className="textarea" autoFocus maxLength={500} placeholder="想说的话，会落在 TA 的屏幕上" value={text} onChange={(e) => setText(e.target.value)} />
+      {canPolish && (text.trim() || orig !== null) && (
+        <div className="yl-polish">
+          {orig !== null ? (
+            <>
+              <span className="small muted">寄出时会注明：经月老润色</span>
+              <button className="linkish" onClick={() => { setText(orig); setOrig(null); }}>还原</button>
+            </>
+          ) : (
+            <button className="yl-polish-btn" disabled={polishing} onClick={() => void polish()}>
+              <Seal small />
+              {polishing ? '斟酌中' : '文言一下'}
+            </button>
+          )}
+        </div>
+      )}
       <div className="h-eyebrow" style={{ margin: '18px 4px 10px' }}>
         送达特效
       </div>
@@ -279,7 +313,7 @@ export function ComposeThought({ bond, onSent }: { bond: Bond; onSent(effect: st
         style={{ marginTop: 14, height: 52 }}
         disabled={!text.trim()}
         onClick={async () => {
-          await engine.sendThought(bond.id, text.trim(), effect, undefined, urgent);
+          await engine.sendThought(bond.id, text.trim(), effect, undefined, urgent, undefined, orig !== null);
           sheet(null);
           onSent(effect);
         }}
@@ -306,6 +340,7 @@ function ThoughtRow({ r, bond, i }: { r: Rec<'thought'>; bond: Bond; i: number }
             <span className="small muted">
               {mine ? '我' : bond.profile.name} · {relTime(r.ts)}
               {r.data.urgent ? ' · ⚡' : ''}
+              {r.data.ai ? ' · 经月老润色' : ''}
             </span>
             {mine && (
               <span className="small" style={{ color: echo ? 'var(--rose-2)' : delivered ? 'var(--mint)' : 'var(--ink-3)', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -443,6 +478,7 @@ export function Home() {
   const thoughts = bond ? engine.list('thought', bond.id).slice(0, 12) : [];
   const streak = bond ? engine.streak(bond.id, now) : 0;
   const resonance = bond ? engine.resonances(bond.id) : 0;
+  const ylOn = useConsent(bond) === 'on';
   const upcoming = engine
     .list('reminder')
     .filter((r) => !r.data.paused && (!bond || r.bond === bond.id || r.bond === null))
@@ -520,7 +556,7 @@ export function Home() {
                 </motion.span>
               )}
             </div>
-            {(streak > 0 || resonance > 0) && (
+            {(streak > 0 || resonance > 0 || ylOn) && (
               <div className="row" style={{ justifyContent: 'center', gap: 8, marginTop: 10 }}>
                 {streak > 0 && (
                   <span className="streak" title="两个人每天都念过对方，红线就连着">
@@ -531,6 +567,11 @@ export function Home() {
                   <span className="streak" title="三十秒内，你们同时念了彼此">
                     🪢 灵犀 <b className="thread-text">{resonance}</b> 次
                   </span>
+                )}
+                {ylOn && (
+                  <button className="streak yl-mark" title="月老在场" onClick={() => sheet(<YueLaoSheet />)}>
+                    <Seal small /> 月老
+                  </button>
                 )}
               </div>
             )}
@@ -558,6 +599,8 @@ export function Home() {
 
           </div>
           <div className="home-side">
+          <YueLaoInvite bond={bond} />
+          <YueLaoNudge bond={bond} onWrite={(line) => sheet(<ComposeThought bond={bond} initial={line} aiDraft onSent={() => thread.current?.pulse(1)} />)} />
           <div className="section q-section">
             <DailyQuestion bond={bond} now={now} />
           </div>

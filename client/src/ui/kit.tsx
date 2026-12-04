@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createContext, forwardRef, useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
+import type { YueLao } from '../core/yuelao-run';
 import type { Engine } from '../core/engine';
 import type { Platform } from '../platform';
 import type { ReleaseUpdates } from './Updates';
@@ -18,6 +19,7 @@ export interface Ctx {
   setTab(t: string): void;
   platform: Platform;
   updates: ReleaseUpdates;
+  yl: YueLao;
 }
 export const AppCtx = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppCtx);
