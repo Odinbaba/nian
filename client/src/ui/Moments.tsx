@@ -5,6 +5,7 @@ import type { AnnivData, Bond, Rec } from '../core/types';
 import { burst } from './fx';
 import { I } from './icons';
 import { Avatar, Empty, Seg, SheetHead, Stagger, spring, useApp, useNow } from './kit';
+import { KnotRope } from './Knots';
 import { QuestionArchive } from './Question';
 
 const DAY = 86400e3;
@@ -25,8 +26,6 @@ function useStats(bond?: Bond) {
       .filter((x) => x > 0)
       .sort((a, b) => a - b);
     const median = lat.length ? lat[Math.floor(lat.length / 2)] : 0;
-    const heat = new Map<string, number>();
-    for (const t of ts) heat.set(dayKey(t.ts), (heat.get(dayKey(t.ts)) ?? 0) + 1);
     const reminders = engine.list('event', bond.id).filter((e) => e.data.action === 'done' || e.data.action === 'ack').length;
     return {
       total: ts.length,
@@ -35,7 +34,6 @@ function useStats(bond?: Bond) {
       theirs: theirs.length,
       echoRate: mine.length ? Math.round((echoed.length / mine.length) * 100) : 0,
       median,
-      heat,
       reminders,
       streak: engine.streak(bond.id),
       resonance: engine.resonances(bond.id),
@@ -44,41 +42,6 @@ function useStats(bond?: Bond) {
 }
 
 const fmtDur = (ms: number) => (!ms ? '—' : ms < 60e3 ? `${Math.round(ms / 1000)}秒` : ms < 3600e3 ? `${Math.round(ms / 60e3)}分` : `${(ms / 3600e3).toFixed(1)}时`);
-
-function Heatmap({ heat }: { heat: Map<string, number> }) {
-  const weeks = innerWidth > 760 ? 26 : 16;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const end = today.getTime();
-  const startDay = end - ((today.getDay() + 6) % 7) * DAY - (weeks - 1) * 7 * DAY;
-  const max = Math.max(1, ...heat.values());
-  const cells = [];
-  for (let w = 0; w < weeks; w++)
-    for (let d = 0; d < 7; d++) {
-      const t = startDay + (w * 7 + d) * DAY;
-      const n = t > end ? -1 : (heat.get(dayKey(t)) ?? 0);
-      cells.push({ t, n, w, d });
-    }
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${weeks}, 1fr)`, gridTemplateRows: 'repeat(7, 1fr)', gridAutoFlow: 'column', gap: 4 }}>
-      {cells.map((c) => (
-        <motion.div
-          key={c.t}
-          title={`${new Date(c.t).toLocaleDateString('zh-CN')} · ${Math.max(0, c.n)} 念`}
-          initial={{ opacity: 0, scale: 0.4 }}
-          animate={{ opacity: c.n < 0 ? 0 : 1, scale: 1 }}
-          transition={{ delay: c.w * 0.025 + c.d * 0.01, ...spring }}
-          style={{
-            aspectRatio: '1',
-            borderRadius: 4,
-            background: c.n <= 0 ? 'var(--glass-2)' : `rgba(255, ${Math.round(110 - (c.n / max) * 40)}, ${Math.round(130 - (c.n / max) * 30)}, ${0.25 + (c.n / max) * 0.75})`,
-            boxShadow: c.n > 0 && c.n / max > 0.6 ? '0 0 10px rgba(255,93,122,.55)' : undefined,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
 
 function AnnivSheet({ bond, existing }: { bond: Bond; existing?: Rec<'anniv'> }) {
   const { engine, sheet } = useApp();
@@ -306,12 +269,12 @@ export function Moments() {
 
       <div className="card section" style={{ marginTop: 14 }}>
         <div className="row between" style={{ marginBottom: 12 }}>
-          <b style={{ fontWeight: 600 }}>念的轨迹</b>
+          <b style={{ fontWeight: 600 }}>结绳</b>
           <span className="small muted">
             本月 {stats.month} 念 · 回应中位 {fmtDur(stats.median)}
           </span>
         </div>
-        <Heatmap heat={stats.heat} />
+        <KnotRope bond={bond} now={now} />
       </div>
 
       <div className="section">

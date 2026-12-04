@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useAnimationControls, useIsPresent } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
+import { HOLD_MAX, HOLD_STEPS, holdLevel } from '../core/hold';
 import { relTime, describeMoment } from '../core/schedule';
 import type { Alert } from '../core/types';
 import type { Command, DockState, IslandAction } from '../platform';
@@ -49,7 +50,6 @@ declare global {
 }
 
 const ORB = 60;
-const HOLD_MS = 650;
 const GAP = 14;
 const KIND_LABEL: Record<Alert['kind'], string> = { thought: '念了你一下', reminder: '嘱托', echo: '回响', system: '念念', capsule: '时光信' };
 
@@ -123,6 +123,7 @@ function DockCard({ a, l, more, paused }: { a: Alert; l: Layout; more: number; p
         <div className="t">
           <small>
             {a.kind === 'thought' ? `${a.title} · ${KIND_LABEL.thought}` : a.title}
+            {a.kind === 'thought' && holdLevel(a.hold) > 1 ? ` · 按住了 ${((a.hold ?? 0) / 1000).toFixed(1)} 秒` : ''}
             {a.urgent ? ' · 紧急' : ''}
             {more > 0 ? ` · 还有 ${more} 条` : ''}
           </small>
@@ -268,24 +269,28 @@ function Panel({ st, l, onCmd }: { st: DockState; l: Layout; onCmd(c: Command, a
 
 // ---------------------------------------------------------------- orb
 
-function Orb({ st, l, visible, pulse, onClick, onFire }: { st: DockState | null; l: Layout; visible: boolean; pulse: number; onClick(): void; onFire(): void }) {
-  const [p, setP] = useState(0);
+function Orb({ st, l, visible, pulse, onClick, onFire }: { st: DockState | null; l: Layout; visible: boolean; pulse: number; onClick(): void; onFire(hold: number): void }) {
+  const [held, setHeld] = useState(0);
   const press = useRef<{ x: number; y: number; t: number; drag: boolean; fired: boolean } | null>(null);
   const raf = useRef(0);
   const R = 33;
   const C = 2 * Math.PI * R;
+  // The first 120 ms belong to the click; after that the press starts to count.
+  const since = (s: { t: number }) => Math.max(0, performance.now() - s.t - 120);
+
+  const fire = (s: NonNullable<typeof press.current>, ms: number) => {
+    s.fired = true;
+    setHeld(0);
+    cancelAnimationFrame(raf.current);
+    onFire(ms);
+  };
 
   const tick = () => {
     const s = press.current;
-    if (!s || s.drag || !st?.partner) return;
-    const k = Math.min(1, (performance.now() - s.t - 120) / HOLD_MS);
-    setP(Math.max(0, k));
-    if (k >= 1) {
-      s.fired = true;
-      setP(0);
-      onFire();
-      return;
-    }
+    if (!s || s.drag || s.fired || !st?.partner) return;
+    const ms = since(s);
+    setHeld(ms);
+    if (ms >= HOLD_MAX) return fire(s, ms);
     raf.current = requestAnimationFrame(tick);
   };
 
@@ -293,11 +298,14 @@ function Orb({ st, l, visible, pulse, onClick, onFire }: { st: DockState | null;
     const s = press.current;
     press.current = null;
     cancelAnimationFrame(raf.current);
-    setP(0);
+    setHeld(0);
     if (!s) return;
     bridge()?.gesture('end');
+    if (!s.fired && !s.drag && st?.partner && holdLevel(since(s)) > 0) return fire(s, since(s));
     if (click && !s.drag && !s.fired) onClick();
   };
+  const p = Math.min(1, held / HOLD_STEPS[0]);
+  const lv = holdLevel(held);
 
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   const ctl = useAnimationControls();
@@ -327,7 +335,7 @@ function Orb({ st, l, visible, pulse, onClick, onFire }: { st: DockState | null;
         if (!s.drag && Math.hypot(e.screenX - s.x, e.screenY - s.y) > 5) {
           s.drag = true;
           cancelAnimationFrame(raf.current);
-          setP(0);
+          setHeld(0);
           bridge()?.gesture('move');
         }
       }}
@@ -347,7 +355,7 @@ function Orb({ st, l, visible, pulse, onClick, onFire }: { st: DockState | null;
         </div>
       </motion.div>
       <svg className="orb-hold" width={ORB + 12} height={ORB + 12} viewBox={`0 0 ${ORB + 12} ${ORB + 12}`}>
-        <circle cx={(ORB + 12) / 2} cy={(ORB + 12) / 2} r={R} strokeDasharray={C} strokeDashoffset={C * (1 - p)} style={{ opacity: p > 0 ? 1 : 0 }} />
+        <circle cx={(ORB + 12) / 2} cy={(ORB + 12) / 2} r={R} strokeDasharray={C} strokeDashoffset={C * (1 - p)} data-level={lv} style={{ opacity: p > 0 ? 1 : 0 }} />
       </svg>
       <AnimatePresence>
         {unread > 0 && (
@@ -397,10 +405,11 @@ export function DockApp() {
       lastAlert.current = a?.key;
       if (!a) return;
       setOpen(false);
-      setPulse((n) => n + 1);
+      const lv = Math.max(1, holdLevel(a.hold));
+      for (let i = 0; i < lv; i++) setTimeout(() => setPulse((n) => n + 1), i * 820);
       setTimeout(() => {
         const o = orbPoint();
-        burst(a.effect ?? 'hearts', o.x, o.y - 10, a.effect === 'resonance' ? 0.75 : 0.55);
+        burst(a.effect ?? 'hearts', o.x, o.y - 10, a.effect === 'resonance' ? 0.75 : 0.45 + lv * 0.1);
       }, 260);
     });
     b?.onRetract(() => {
@@ -530,9 +539,9 @@ export function DockApp() {
             if (top) void bridge()?.action(top.key, 'dismiss').catch(() => undefined);
             else setOpen((o) => !o);
           }}
-          onFire={() => {
+          onFire={(hold) => {
             setOpen(false);
-            cmd({ type: 'quick', arg: 'knot', from: 'dock' });
+            cmd({ type: 'quick', arg: 'knot', from: 'dock', hold });
           }}
         />
       )}

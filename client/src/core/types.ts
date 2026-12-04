@@ -63,6 +63,8 @@ export interface ThoughtData {
   preset?: string;
   effect: string;
   urgent?: boolean;
+  /** How long the 念 was held, in ms (念有长短). */
+  hold?: number;
 }
 
 export interface ReminderData {
@@ -203,6 +205,7 @@ export interface Alert {
   occ?: number;
   tid?: string;
   urgent?: boolean;
+  hold?: number;
   silent?: boolean;
   at: number;
 }

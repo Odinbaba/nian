@@ -3,6 +3,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { Api, ApiError } from './api';
 import { b64, fromUtf8, labeled, random, unb64, utf8 } from './bytes';
 import { KNOT_THOUGHT } from './copy';
+import { cleanHold } from './hold';
+import { RESONANCE_MS } from './knots';
 import { SealedKV } from './kv';
 import { newSecret, pake, PairError, splitCode, type Box, type Channel } from './pairing';
 import {
@@ -75,7 +77,6 @@ const SPK_KEEP = 21 * 24 * 3600e3;
 const OTK_LOW = 30;
 const OTK_BATCH = 50;
 const SEEN_CAP = 3000;
-const RESONANCE_MS = 30e3;
 
 const dayKeyOf = (ts: number) => {
   const d = new Date(ts);
@@ -668,7 +669,7 @@ export class Engine extends EventTarget {
       case 'thought': {
         const d = r.data as RecMap['thought'];
         void this.enqueue([r.by], 'receipt', r.bond, [r.id]);
-        this.alert({ key: 't:' + r.id, kind: 'thought', title: who, body: d.text, emoji: avatar, effect: d.effect, from: r.by, tid: r.id, urgent: d.urgent, at: r.ts });
+        this.alert({ key: 't:' + r.id, kind: 'thought', title: who, body: d.text, emoji: avatar, effect: d.effect, from: r.by, tid: r.id, urgent: d.urgent, hold: cleanHold(d.hold), at: r.ts });
         this.resonate(r as Rec<'thought'>);
         break;
       }
@@ -769,8 +770,8 @@ export class Engine extends EventTarget {
     return this.recs.get(`presence:${pid}`)?.at;
   }
 
-  async sendThought(bond: string, text = KNOT_THOUGHT.text, effect = KNOT_THOUGHT.effect, preset?: string, urgent = false) {
-    const r = await this.put('thought', bond, { text: text.slice(0, 500), effect, preset, urgent });
+  async sendThought(bond: string, text = KNOT_THOUGHT.text, effect = KNOT_THOUGHT.effect, preset?: string, urgent = false, hold?: number) {
+    const r = await this.put('thought', bond, { text: text.slice(0, 500), effect, preset, urgent, hold: cleanHold(hold) });
     this.resonate(r);
     return r;
   }

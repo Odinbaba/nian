@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Engine } from '../core/engine';
 import { KNOT_THOUGHT, PRESETS } from '../core/copy';
+import { cleanHold, holdBuzz, holdText } from '../core/hold';
 import type { Alert } from '../core/types';
 import type { IslandAction, Platform } from '../platform';
 import { buildDockState } from './dockState';
@@ -130,7 +131,10 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
         return;
       }
       if (engine.settings.sound) chime(a.kind === 'reminder' ? 'reminder' : 'thought');
-      if (engine.settings.haptics) platform.haptic(a.kind === 'reminder' ? 'heavy' : 'medium');
+      if (engine.settings.haptics) {
+        if (a.hold && platform.vibrate) platform.vibrate(holdBuzz(a.hold));
+        else platform.haptic(a.kind === 'reminder' ? 'heavy' : 'medium');
+      }
       if (!DEMO && (await platform.external(a).catch(() => false))) return;
       setQueue((q) => q.some(x => x.key === a.key) ? q : [...q.slice(0, 1), ...q.slice(1).slice(-6), a]);
     };
@@ -150,11 +154,13 @@ export function App({ engine, platform }: { engine: Engine; platform: Platform }
       if (cmd.type === 'quick' && engine.primary) {
         const p = cmd.arg === 'knot' ? KNOT_THOUGHT : PRESETS.find((x) => x.id === cmd.arg);
         const bond = engine.primary;
-        void engine.sendThought(bond.id, p?.text, p?.effect, p?.id).then(() => {
+        const hold = p === KNOT_THOUGHT ? cleanHold(cmd.hold) : undefined;
+        const text = hold ? holdText(hold) : p?.text;
+        void engine.sendThought(bond.id, text, p?.effect, p?.id, false, hold).then(() => {
           if (engine.settings.sound) chime('send');
           if (cmd.from !== 'dock') {
             toast(engine.status === 'online' ? `已念给 ${bond.profile.name}` : '已存好，重新连上后寄出');
-            void platform.external({ key: `sent:${Date.now()}`, kind: 'system', title: engine.status === 'online' ? '已寄出' : '等待寄出', body: `${p?.text ?? '念了你一下'} → ${bond.profile.name}`, emoji: p?.emoji ?? '🪢', effect: p?.effect ?? 'knot', at: Date.now() }).catch(() => undefined);
+            void platform.external({ key: `sent:${Date.now()}`, kind: 'system', title: engine.status === 'online' ? '已寄出' : '等待寄出', body: `${text ?? '念了你一下'} → ${bond.profile.name}`, emoji: p?.emoji ?? '🪢', effect: p?.effect ?? 'knot', at: Date.now() }).catch(() => undefined);
           }
         }).catch(() => {
           toast('没能保存这一念。请重试。');

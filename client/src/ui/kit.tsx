@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
+import { createContext, forwardRef, useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import type { Engine } from '../core/engine';
 import type { Platform } from '../platform';
 import type { ReleaseUpdates } from './Updates';
@@ -130,36 +130,38 @@ export function useToasts() {
 
 // ---------------------------------------------------------------- knot logo
 
-const R_PATH = 'M80 204 C104 172 126 152 128 124 C130 86 100 60 76 74 C50 90 58 126 96 140 C122 150 152 150 178 132';
-const A_PATH = 'M176 204 C152 172 130 152 128 124 C126 86 156 60 180 74 C206 90 198 126 160 140 C134 150 104 150 78 132';
+export const R_PATH = 'M80 204 C104 172 126 152 128 124 C130 86 100 60 76 74 C50 90 58 126 96 140 C122 150 152 150 178 132';
+export const A_PATH = 'M176 204 C152 172 130 152 128 124 C126 86 156 60 180 74 C206 90 198 126 160 140 C134 150 104 150 78 132';
 
 export function KnotMark({ size = 40, draw = false, glow = true, tied = true, delay = 0 }: { size?: number; draw?: boolean; glow?: boolean; tied?: boolean; delay?: number }) {
   const reduce = useReducedMotion();
   const anim = draw && !reduce;
   const len = tied ? 1 : 0.42;
+  // Several marks can share a page (one may sit in a hidden sidebar), so ids must be unique.
+  const uid = useId().replace(/:/g, '');
   return (
     <svg width={size} height={size} viewBox="40 40 176 186" fill="none" strokeLinecap="round" aria-hidden>
       <defs>
-        <linearGradient id="km-r" x1="0" y1="1" x2=".6" y2="0">
+        <linearGradient id={`${uid}r`} x1="0" y1="1" x2=".6" y2="0">
           <stop offset="0" stopColor="#ff3d6a" />
           <stop offset="1" stopColor="#ff9db0" />
         </linearGradient>
-        <linearGradient id="km-a" x1="1" y1="1" x2=".4" y2="0">
+        <linearGradient id={`${uid}a`} x1="1" y1="1" x2=".4" y2="0">
           <stop offset="0" stopColor="#ff8a4c" />
           <stop offset="1" stopColor="#ffe0a8" />
         </linearGradient>
-        <filter id="km-g" x="-50%" y="-50%" width="200%" height="200%">
+        <filter id={`${uid}g`} x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="7" />
         </filter>
       </defs>
       {glow && (
-        <g filter="url(#km-g)" opacity=".55" strokeWidth="12">
+        <g filter={`url(#${uid}g)`} opacity=".55" strokeWidth="12">
           <motion.path d={R_PATH} stroke="#ff4d73" initial={anim ? { pathLength: 0 } : false} animate={{ pathLength: len }} transition={{ duration: 1.8, delay, ease: [0.65, 0, 0.35, 1] }} />
           <motion.path d={A_PATH} stroke="#ffa65b" initial={anim ? { pathLength: 0 } : false} animate={{ pathLength: len }} transition={{ duration: 1.8, delay: delay + 0.15, ease: [0.65, 0, 0.35, 1] }} />
         </g>
       )}
-      <motion.path d={R_PATH} stroke="url(#km-r)" strokeWidth="12" initial={anim ? { pathLength: 0 } : false} animate={{ pathLength: len }} transition={{ duration: 1.8, delay, ease: [0.65, 0, 0.35, 1] }} />
-      <motion.path d={A_PATH} stroke="url(#km-a)" strokeWidth="12" initial={anim ? { pathLength: 0 } : false} animate={{ pathLength: len }} transition={{ duration: 1.8, delay: delay + 0.15, ease: [0.65, 0, 0.35, 1] }} />
+      <motion.path d={R_PATH} stroke={`url(#${uid}r)`} strokeWidth="12" initial={anim ? { pathLength: 0 } : false} animate={{ pathLength: len }} transition={{ duration: 1.8, delay, ease: [0.65, 0, 0.35, 1] }} />
+      <motion.path d={A_PATH} stroke={`url(#${uid}a)`} strokeWidth="12" initial={anim ? { pathLength: 0 } : false} animate={{ pathLength: len }} transition={{ duration: 1.8, delay: delay + 0.15, ease: [0.65, 0, 0.35, 1] }} />
     </svg>
   );
 }

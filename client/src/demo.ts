@@ -3,11 +3,14 @@
  * Creates a fake partner locally; nothing is sent anywhere.
  */
 import { b64, random } from './core/bytes';
-import { questionIndex } from './core/copy';
+import { QUESTIONS, questionIndex } from './core/copy';
 import type { Engine } from './core/engine';
 import { newSigningKey, idFor, signRoster } from './core/protocol';
 import { dayKey as dayKeyLocal } from './core/schedule';
 import type { Bond, Rec, RecType } from './core/types';
+
+/** Both demo surfaces (the app and the corner companion) tell the same story. */
+const DEMO_DAYS = 520;
 
 export async function seedDemo(engine: Engine) {
   const ik = newSigningKey();
@@ -36,7 +39,7 @@ export async function seedDemo(engine: Engine) {
     devices: [{ id: b64(random(16)), dsk: b64(random(32)), at: now }],
     profile: { name: '小禾', avatar: '🐻', color: '#ffb547', at: now },
     relation: 'lover',
-    since: new Date(now - 519 * 86400e3).toISOString().slice(0, 10),
+    since: dayKeyLocal(now - (DEMO_DAYS - 1) * 86400e3),
     verified: true,
     createdAt: now,
   };
@@ -132,14 +135,14 @@ export function installDockDemo() {
       cbs.state?.({
         me: { name: '阿念', avatar: '🐱', color: '#ff5d7a' },
         partner: { name: '小禾', avatar: '🐻', color: '#ffb547', status: '在开会', emoji: '💼', statusAt: now - 12 * 60e3, quiet: false },
-        days: 521,
+        days: DEMO_DAYS,
         together: '在一起',
         streak: 17,
         resonance: 9,
         online: true,
         unread: mode === 'idle' ? 2 : 0,
         mutedUntil: 0,
-        question: { text: '哪一刻，你确定了就是我？', mine: false, theirs: true },
+        question: { text: QUESTIONS[questionIndex(dayKeyLocal(now))], mine: false, theirs: true },
         next: { emoji: '💧', title: '喝水', at: now + 42 * 60e3, who: '小禾' },
         presets: [
           { id: 'miss', text: '想你了', emoji: '💗', effect: 'hearts' },

@@ -41,6 +41,8 @@ export interface Command {
   type: string;
   arg?: string;
   from?: string;
+  /** ms the 念 was held, for quick knots from the corner companion. */
+  hold?: number;
 }
 
 interface DesktopBridge {
@@ -119,6 +121,8 @@ export interface Platform extends PlatformHooks {
   /** Show an alert outside the app window (desktop island / OS notification). Returns true if handled. */
   external(a: Alert): Promise<boolean>;
   haptic(kind: 'light' | 'medium' | 'heavy' | 'success'): void;
+  /** A sustained buzz, for 念有长短. Desktop has none. */
+  vibrate?(ms: number): void;
   onAction(cb: (a: IslandAction) => Promise<boolean>): (() => void) | void;
   onCommand(cb: (cmd: Command) => void): (() => void) | void;
   autostart?: { get(): Promise<boolean>; set(v: boolean): Promise<void> };
@@ -248,6 +252,7 @@ export async function createPlatform(): Promise<Platform> {
         if (k === 'success') void Haptics.notification({ type: NotificationType.Success }).catch(() => undefined);
         else void Haptics.impact({ style: k === 'heavy' ? ImpactStyle.Heavy : k === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light }).catch(() => undefined);
       },
+      vibrate: (ms) => void Haptics.vibrate({ duration: ms }).catch(() => undefined),
       onAction: (cb) => {
         actionCbs.add(cb);
         pendingActions.splice(0).forEach((a) => void cb(a));
@@ -292,6 +297,7 @@ export async function createPlatform(): Promise<Platform> {
       return true;
     },
     haptic: (k) => navigator.vibrate?.(k === 'heavy' ? 30 : k === 'success' ? [12, 40, 12] : 10),
+    vibrate: (ms) => navigator.vibrate?.(ms),
     onAction: () => undefined,
     onCommand: () => undefined,
     saveImage: async (n, u) => {

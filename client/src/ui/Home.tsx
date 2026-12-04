@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { ECHOES, KNOT_THOUGHT, PRESETS, STATUSES } from '../core/copy';
+import { HOLD_MAX, HOLD_NAMES, HOLD_STEPS, holdLevel, holdText } from '../core/hold';
 import { daysBetween, describeMoment, inQuiet, occurrences, relTime } from '../core/schedule';
 import type { Bond, Rec } from '../core/types';
 import { burst, chime } from './fx';
@@ -8,8 +9,6 @@ import { I } from './icons';
 import { Avatar, Empty, SheetHead, Stagger, Thread, Toggle, spring, useApp, useNow, type ThreadHandle } from './kit';
 import { InviteFlow, JoinFlow } from './Pairing';
 import { DailyQuestion } from './Question';
-
-const HOLD_MS = 650;
 
 function greeting(h: number) {
   if (h < 5) return '夜深了';
@@ -19,48 +18,58 @@ function greeting(h: number) {
   return '晚上好';
 }
 
-/** Press and hold to "念" — the signature gesture. */
-function HoldButton({ onFire, disabled }: { onFire(): void; disabled?: boolean }) {
+/** Press and hold to "念" — the signature gesture. The longer the press, the deeper the 念 (一念 · 念念 · 念念不忘). */
+function HoldButton({ onFire, disabled }: { onFire(ms: number): void; disabled?: boolean }) {
   const { engine, platform } = useApp();
-  const [p, setP] = useState(0);
+  const [ms, setMs] = useState(0);
   const [hint, setHint] = useState(false);
   const start = useRef(0);
   const raf = useRef(0);
   const ticks = useRef(0);
+  const level = useRef(0);
   const ctl = useAnimationControls();
-  const plat = { haptic: (k: 'light' | 'heavy') => engine.settings.haptics && platform.haptic(k) };
+  const plat = { haptic: (k: 'light' | 'medium' | 'heavy') => engine.settings.haptics && platform.haptic(k) };
 
-  const tick = () => {
-    const k = Math.min(1, (performance.now() - start.current) / HOLD_MS);
-    setP(k);
-    const t = Math.floor(k * 4);
-    if (t > ticks.current) {
-      ticks.current = t;
-      plat.haptic?.('light');
-    }
-    if (k >= 1) {
-      start.current = 0;
-      setP(0);
-      ctl.start({ scale: [0.86, 1.12, 1], transition: { duration: 0.6, ease: [0.2, 0.9, 0.25, 1.2] } });
-      plat.haptic?.('heavy');
-      onFire();
+  const release = (held: number) => {
+    start.current = 0;
+    setMs(0);
+    cancelAnimationFrame(raf.current);
+    const lv = holdLevel(held);
+    if (!lv) {
+      if (held < 220) setHint(true);
       return;
     }
+    ctl.start({ scale: [0.86, 1.1 + lv * 0.03, 1], transition: { duration: 0.6 + lv * 0.08, ease: [0.2, 0.9, 0.25, 1.2] } });
+    plat.haptic('heavy');
+    onFire(held);
+  };
+
+  const tick = () => {
+    const held = performance.now() - start.current;
+    setMs(held);
+    const t = Math.min(4, Math.floor((held / HOLD_STEPS[0]) * 4));
+    if (t > ticks.current) {
+      ticks.current = t;
+      if (t < 4) plat.haptic('light');
+    }
+    const lv = holdLevel(held);
+    if (lv > level.current) {
+      level.current = lv;
+      plat.haptic(lv === 3 ? 'heavy' : 'medium');
+    }
+    if (held >= HOLD_MAX) return release(held);
     raf.current = requestAnimationFrame(tick);
   };
   const down = () => {
     if (disabled) return;
     start.current = performance.now();
     ticks.current = 0;
+    level.current = 0;
     setHint(false);
     raf.current = requestAnimationFrame(tick);
   };
   const up = () => {
-    if (!start.current) return;
-    cancelAnimationFrame(raf.current);
-    if (performance.now() - start.current < 220) setHint(true);
-    start.current = 0;
-    setP(0);
+    if (start.current) release(performance.now() - start.current);
   };
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   useEffect(() => {
@@ -69,8 +78,16 @@ function HoldButton({ onFire, disabled }: { onFire(): void; disabled?: boolean }
     return () => clearTimeout(t);
   }, [hint]);
 
-  const R = 64;
-  const C = 2 * Math.PI * R;
+  const lv = holdLevel(ms);
+  const lap = (a: number, b: number) => Math.max(0, Math.min(1, (ms - a) / (b - a)));
+  const laps = [lap(0, HOLD_STEPS[0]), lap(HOLD_STEPS[0], HOLD_STEPS[1]), lap(HOLD_STEPS[1], HOLD_STEPS[2])];
+  const p = laps[0];
+  const deep = laps[1] * 0.5 + laps[2] * 0.5;
+  const rings = [
+    { r: 64, w: 3.5, k: laps[0], o: 1 },
+    { r: 73, w: 2.2, k: laps[1], o: 0.85 },
+    { r: 81, w: 1.6, k: laps[2], o: 0.7 },
+  ];
   return (
     <div style={{ position: 'relative', display: 'grid', placeItems: 'center' }}>
       <motion.button
@@ -81,26 +98,48 @@ function HoldButton({ onFire, disabled }: { onFire(): void; disabled?: boolean }
         onPointerCancel={up}
         onContextMenu={(e) => e.preventDefault()}
         disabled={disabled}
-        aria-label="长按念 TA 一下"
+        aria-label="长按念 TA 一下，按得越久，念得越深"
         style={{ position: 'relative', width: 148, height: 148, borderRadius: '50%', touchAction: 'none', opacity: disabled ? 0.5 : 1 }}
       >
         <motion.div
           style={{ position: 'absolute', inset: -18, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,77,115,.38), transparent 68%)' }}
-          animate={{ scale: 1 + p * 0.35, opacity: 0.55 + p * 0.45 }}
+          animate={{ scale: 1 + p * 0.35 + deep * 0.3, opacity: 0.55 + p * 0.45 }}
         />
         <div className="breath" style={{ position: 'absolute', inset: -10, borderRadius: '50%', border: '1px solid rgba(255,140,150,.18)' }} />
-        <svg width="148" height="148" style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}>
+        <svg width="180" height="180" style={{ position: 'absolute', inset: -16, transform: 'rotate(-90deg)', overflow: 'visible' }}>
           <defs>
             <linearGradient id="hold-g" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stopColor="#ff4d73" />
               <stop offset="1" stopColor="#ffb36b" />
             </linearGradient>
+            <linearGradient id="hold-g2" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#ff8a6b" />
+              <stop offset="1" stopColor="#ffe0a8" />
+            </linearGradient>
           </defs>
-          <circle cx="74" cy="74" r={R} stroke="rgba(255,255,255,.08)" strokeWidth="3" fill="none" />
-          <circle cx="74" cy="74" r={R} stroke="url(#hold-g)" strokeWidth="3.5" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - p)} />
+          <circle cx="90" cy="90" r={64} stroke="rgba(255,255,255,.08)" strokeWidth="3" fill="none" />
+          {rings.map(({ r, w, k, o }, i) => {
+            const C = 2 * Math.PI * r;
+            return k > 0 ? (
+              <circle
+                key={r}
+                cx="90"
+                cy="90"
+                r={r}
+                stroke={i ? 'url(#hold-g2)' : 'url(#hold-g)'}
+                strokeWidth={w}
+                opacity={o}
+                fill="none"
+                strokeLinecap="round"
+                strokeDasharray={C}
+                strokeDashoffset={C * (1 - k)}
+                style={i ? { filter: `drop-shadow(0 0 ${4 + i * 3}px rgba(255,190,130,.8))` } : undefined}
+              />
+            ) : null;
+          })}
         </svg>
         <motion.div
-          animate={{ scale: 1 - p * 0.08 }}
+          animate={{ scale: 1 - p * 0.08 - deep * 0.04 }}
           style={{
             position: 'absolute',
             inset: 14,
@@ -108,7 +147,7 @@ function HoldButton({ onFire, disabled }: { onFire(): void; disabled?: boolean }
             display: 'grid',
             placeItems: 'center',
             background: 'radial-gradient(circle at 35% 25%, rgba(255,255,255,.22), rgba(255,255,255,.03) 55%), linear-gradient(150deg, #ff5d7a, #ff8a5b 60%, #ffb36b)',
-            boxShadow: '0 22px 60px -14px rgba(255,77,115,.9), inset 0 1px 1px rgba(255,255,255,.5), inset 0 -10px 30px rgba(120,0,40,.35)',
+            boxShadow: `0 22px ${60 + deep * 40}px -14px rgba(255,77,115,${0.9}), inset 0 1px 1px rgba(255,255,255,.5), inset 0 -10px 30px rgba(120,0,40,.35)`,
           }}
         >
           <span className="serif" style={{ fontSize: 50, color: '#fff', fontWeight: 600, textShadow: '0 2px 12px rgba(120,0,40,.4)', marginTop: -4 }}>
@@ -116,11 +155,25 @@ function HoldButton({ onFire, disabled }: { onFire(): void; disabled?: boolean }
           </span>
         </motion.div>
       </motion.button>
-      <AnimatePresence>
-        {hint && (
-          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="small" style={{ position: 'absolute', bottom: -30, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>
-            长按，念 TA 一下
+      <AnimatePresence mode="wait">
+        {lv > 0 ? (
+          <motion.div
+            key={lv}
+            initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -4, filter: 'blur(4px)' }}
+            transition={{ duration: 0.25 }}
+            className="serif hold-level"
+            style={{ position: 'absolute', bottom: -34, whiteSpace: 'nowrap' }}
+          >
+            {HOLD_NAMES[lv]}
           </motion.div>
+        ) : (
+          hint && (
+            <motion.div key="hint" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="small" style={{ position: 'absolute', bottom: -30, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>
+              长按，念 TA 一下
+            </motion.div>
+          )
         )}
       </AnimatePresence>
     </div>
@@ -358,23 +411,25 @@ export function Home() {
           if (m && p) setTimeout(() => burst('resonance', (m.left + p.right) / 2, m.top + m.height / 2, 1), 300);
           return;
         }
-        thread.current?.pulse(-1);
+        const lv = Math.max(1, holdLevel(a.hold));
+        for (let i = 0; i < lv; i++) setTimeout(() => thread.current?.pulse(-1), i * 260);
         const r = meRef.current?.getBoundingClientRect();
-        if (r) setTimeout(() => burst(a.effect ?? 'hearts', r.left + r.width / 2, r.top + r.height / 2, 0.7), 900);
+        if (r) setTimeout(() => burst(a.effect ?? 'hearts', r.left + r.width / 2, r.top + r.height / 2, 0.55 + lv * 0.15), 900);
       }
     };
     engine.addEventListener('alert', h);
     return () => engine.removeEventListener('alert', h);
   }, [engine]);
 
-  const fire = async (text: string, effect: string, preset?: string) => {
+  const fire = async (text: string, effect: string, preset?: string, hold?: number) => {
     if (!bond) return;
-    thread.current?.pulse(1);
+    const lv = Math.max(1, holdLevel(hold));
+    for (let i = 0; i < lv; i++) setTimeout(() => thread.current?.pulse(1), i * 260);
     if (engine.settings.sound) chime('send');
     const r = partnerRef.current?.getBoundingClientRect();
-    setTimeout(() => r && burst(effect, r.left + r.width / 2, r.top + r.height / 2, 1), 950);
+    setTimeout(() => r && burst(effect, r.left + r.width / 2, r.top + r.height / 2, 0.8 + lv * 0.2), 950);
     try {
-      await engine.sendThought(bond.id, text, effect, preset);
+      await engine.sendThought(bond.id, text, effect, preset, false, hold);
       if (engine.status !== 'online') toast('已留在本机，重新连上后寄出。');
     } catch {
       toast('这一念没能寄出，请稍后再试。');
@@ -482,7 +537,7 @@ export function Home() {
           </div>
 
           <div style={{ display: 'grid', placeItems: 'center', margin: '26px 0 34px' }}>
-            <HoldButton onFire={() => fire(KNOT_THOUGHT.text, KNOT_THOUGHT.effect, KNOT_THOUGHT.id)} />
+            <HoldButton onFire={(ms) => fire(holdText(ms), KNOT_THOUGHT.effect, KNOT_THOUGHT.id, ms)} />
           </div>
 
           <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 2px 6px', margin: '0 -22px', paddingLeft: 22, paddingRight: 22, scrollbarWidth: 'none' }}>

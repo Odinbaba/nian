@@ -742,7 +742,10 @@ function ipc() {
     if (c.type === 'open') showMain();
     else if (c.type === 'tab') showMain({ type: 'tab', arg });
     else if (c.type === 'compose') showMain({ type: 'compose' });
-    else if (c.type === 'quick' || c.type === 'mute') main?.webContents.send('command', { type: c.type, arg, from: 'dock' });
+    else if (c.type === 'quick' || c.type === 'mute') {
+      const hold = c.type === 'quick' && typeof c.hold === 'number' && Number.isFinite(c.hold) ? Math.min(4000, Math.max(0, c.hold)) : undefined;
+      main?.webContents.send('command', { type: c.type, arg, from: 'dock', hold });
+    }
   });
   ipcMain.on('dock-menu', (e) => {
     if (!fromDock(e)) return;
