@@ -1356,8 +1356,7 @@ body.intro:not(.js) .knot path {
     stroke-dashoffset: 0;
   }
 }
-.p-s .viz b,
-.p-a .viz b {
+.p-s .viz b {
   position: absolute;
   font-family: var(--serif);
   font-size: 26px;
@@ -1563,33 +1562,35 @@ body.intro:not(.js) .knot path {
     stroke-dashoffset: 76;
   }
 }
-/* 纪念日 */
-.p-a svg {
-  width: 96px;
-  height: 96px;
-  transform: rotate(-90deg);
+/* 同心诗: four lines, read right to left, settle one by one */
+.p-v .viz {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
 }
-.p-a .track {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.08);
-  stroke-width: 5;
+.p-v .viz span {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: 0.24em;
+  color: var(--ink);
+  opacity: 0;
+  transform: translateY(-8px);
+  filter: blur(4px);
+  transition: opacity 0.9s var(--ease), transform 0.9s var(--ease), filter 0.9s var(--ease);
 }
-.p-a .arc {
-  fill: none;
-  stroke: #ff7a8f;
-  stroke-width: 5;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
+.p-v .viz span:nth-child(2) { transition-delay: 0.35s; }
+.p-v .viz span:nth-child(3) { transition-delay: 0.7s; }
+.p-v .viz span:nth-child(4) { transition-delay: 1.05s; }
+.play .in.p-v .viz span {
+  opacity: 0.92;
+  transform: none;
+  filter: none;
 }
-.play .in.p-a .arc {
-  transition: stroke-dashoffset 2.4s var(--ease);
-  stroke-dashoffset: 0.27;
-}
-.p-a .viz b {
-  font-size: 22px;
-}
-
 /* ---------------------------------------------------------------- quiet */
 .quiet {
   text-align: center;

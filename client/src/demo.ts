@@ -55,6 +55,7 @@ export async function seedDemo(engine: Engine) {
   };
   const texts = ['想你了', '抱抱', '晚安，好梦', '今晚吃什么', '到家了', '加油，你最棒', '念了你一下', '早安', '喝水啦'];
   for (let d = 120; d >= 1; d--) {
+    if (d <= 17) continue; // the last weeks are written out below, so the rope has some slack in it
     const k = Math.floor(Math.abs(Math.sin(d * 7.3)) * 5);
     for (let i = 0; i < k; i++) {
       const by = (d + i) % 2 ? me : P;
@@ -64,8 +65,11 @@ export async function seedDemo(engine: Engine) {
     }
   }
   const t1 = rec('thought', P, now - 4 * 60e3, { text: '今天降温了，出门记得穿外套 🧣', effect: 'glow' });
-  // A red thread that has held for 17 days, and a few moments of 灵犀.
-  for (let d = 1; d <= 17; d++) {
+  // A red thread that has held for 12 days, a few moments of 灵犀, and a looser week before it.
+  rec('thought', P, now - 14 * 86400e3 + 5 * 3600e3, { text: '今晚吃什么', effect: 'bubbles' });
+  rec('thought', me, now - 15 * 86400e3 + 9 * 3600e3, { text: '到家了', effect: 'glow' });
+  rec('thought', me, now - 15 * 86400e3 + 13 * 3600e3, { text: '念了你一下', effect: 'knot' });
+  for (let d = 1; d <= 11; d++) {
     const ts = now - d * 86400e3 + 3600e3;
     rec('thought', me, ts, { text: '念了你一下', effect: 'knot', preset: 'knot' });
     rec('thought', P, ts + (d % 2 ? 8e3 : 3 * 3600e3), { text: '念了你一下', effect: 'knot', preset: 'knot' });
@@ -121,7 +125,7 @@ export async function seedDemo(engine: Engine) {
   note('q', q(1), '一个记得雨，一个记得等。');
   note('q', q(2), '海与小城，原是一处归程。');
   const month = `${new Date(now).getFullYear()}-${String(new Date(now).getMonth() + 1).padStart(2, '0')}`;
-  note('month', month, '这个月结了二十三个结，断过两回，又都续上了。有三次，你们在同一刻想起彼此。降温那天，一句穿外套，比什么都暖。');
+  note('month', month, '月初这几天，结都系上了。有一回，你们在同一刻想起了彼此。降温那天一句穿外套，比什么都暖。');
   const verse = (text: string, author: string, title: string, topic: string) => rec('verse', P, now - 86400e3, { text, author, title, url: 'https://example.com/', topic });
   verse('晚来天欲雪，能饮一杯无', '白居易', '问刘十九', '小雪');
   verse('柴门闻犬吠，风雪夜归人', '刘长卿', '逢雪宿芙蓉山主人', '大雪');
@@ -160,8 +164,8 @@ export function installDockDemo() {
         partner: { name: '小禾', avatar: '🐻', color: '#ffb547', status: '在开会', emoji: '💼', statusAt: now - 12 * 60e3, quiet: false },
         days: DEMO_DAYS,
         together: '在一起',
-        streak: 17,
-        resonance: 9,
+        streak: 12,
+        resonance: 6,
         online: true,
         unread: mode === 'idle' ? 2 : 0,
         mutedUntil: 0,
