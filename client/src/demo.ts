@@ -27,7 +27,7 @@ export async function seedDemo(engine: Engine) {
     roster: signRoster(ik, 1, devices),
     rosterVer: 1,
     devices: [...devices, { id: b64(random(16)), dsk: b64(random(32)), at: now - 86400e3 * 3 }],
-    profile: { name: '阿念', avatar: '🐱', color: '#ff5d7a', at: now },
+    profile: { name: '阿念', avatar: '🐱', color: '#ff5d7a', at: now, caps: ['verse1'] },
     createdAt: now,
   };
   const pik = newSigningKey();
@@ -37,7 +37,7 @@ export async function seedDemo(engine: Engine) {
     ik: b64(pik.pub),
     rosterVer: 1,
     devices: [{ id: b64(random(16)), dsk: b64(random(32)), at: now }],
-    profile: { name: '小禾', avatar: '🐻', color: '#ffb547', at: now },
+    profile: { name: '小禾', avatar: '🐻', color: '#ffb547', at: now, caps: ['verse1'] },
     relation: 'lover',
     since: dayKeyLocal(now - (DEMO_DAYS - 1) * 86400e3),
     verified: true,

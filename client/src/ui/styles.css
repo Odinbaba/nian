@@ -1968,3 +1968,56 @@ html:has(body.dock-wallpaper) {
   stroke-width: 5;
   filter: drop-shadow(0 0 14px rgba(255, 220, 170, 1)) drop-shadow(0 0 4px rgba(255, 120, 140, 0.9));
 }
+
+/* ---------------------------------------------------------------- 同心诗 */
+
+.verse {
+  display: grid;
+  gap: calc(var(--vs) * 0.42);
+  justify-items: center;
+  margin: 0 auto;
+}
+.verse-line {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.verse-line .serif {
+  font-size: var(--vs);
+  letter-spacing: 0.5em;
+  margin-right: -0.5em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.verse-line small {
+  font-size: 11px;
+  color: var(--ink-3);
+  letter-spacing: 0.08em;
+}
+.verse-wait {
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--glass), var(--glass-2), var(--glass));
+  background-size: 200% 100%;
+  animation: verse-wait 1.4s linear infinite;
+  max-width: 260px;
+  margin: 0 auto;
+}
+@keyframes verse-wait {
+  to {
+    background-position: -200% 0;
+  }
+}
+.verse-swap {
+  display: block;
+  margin: 12px auto 0;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed var(--line-2);
+  cursor: pointer;
+}
+.verse-swap:hover {
+  color: var(--ink-2);
+}

@@ -5,6 +5,7 @@ import { b64, fromUtf8, labeled, random, unb64, utf8 } from './bytes';
 import { KNOT_THOUGHT } from './copy';
 import { cleanHold } from './hold';
 import { RESONANCE_MS } from './knots';
+import { VERSE_CAP } from './verse';
 import { SealedKV } from './kv';
 import { newSecret, pake, PairError, splitCode, type Box, type Channel } from './pairing';
 import {
@@ -86,6 +87,9 @@ const dayKeyOf = (ts: number) => {
 const kp = (k: { priv: string; pub: string }): KeyPair => ({ priv: unb64(k.priv), pub: unb64(k.pub) });
 const newId = () => b64(random(12));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Capabilities this app announces in its (encrypted) profile. */
+export const CAPS = [VERSE_CAP];
 
 export class Engine extends EventTarget {
   me?: Me;
@@ -210,7 +214,7 @@ export class Engine extends EventTarget {
   async createIdentity(profile: Omit<Profile, 'at'>) {
     const ik = newSigningKey();
     const dsk = newSigningKey();
-    await this.adoptIdentity(ik, dsk, { ...profile, at: Date.now() }, []);
+    await this.adoptIdentity(ik, dsk, { ...profile, caps: CAPS, at: Date.now() }, []);
   }
 
   /** Install identity + this device, publish a roster that includes this device, log in. */
@@ -411,6 +415,7 @@ export class Engine extends EventTarget {
   start() {
     if (this.running || !this.me || this.revoked) return;
     this.running = true;
+    if (this.me.profile.caps?.join() !== CAPS.join()) void this.saveProfile({ caps: CAPS }).catch(() => undefined);
     if (this.settings.backgroundWatch && this.session.token && (this.session.exp ?? 0) > Date.now()) {
       this.platform.watch?.({ server: this.session.server, token: this.session.token });
     }
@@ -963,12 +968,12 @@ export class Engine extends EventTarget {
   }
 
   /** Invite a partner (bond) or another of my devices (link). Resolves when finished. */
-  async invite(mode: 'bond' | 'link', onCode: (code: string) => void, onVerified: (sas: string[]) => void, opts: { relation?: Relation; signal?: AbortSignal } = {}) {
+  async invite(mode: 'bond' | 'link', onCode: (code: string) => void, onVerified: (sas: string[], verse?: number[]) => void, opts: { relation?: Relation; signal?: AbortSignal } = {}) {
     const box = await this.authed(() => this.api.req<Box>('POST', '/v1/pair/open', { mode }));
     const { secret, code } = this.secretFor(box);
     onCode(code);
     const ch = await pake(this.api, box, secret, opts.signal);
-    onVerified(ch.sas);
+    onVerified(ch.sas, ch.verse);
     try {
       return mode === 'bond' ? await this.bondAsInviter(ch, opts.relation ?? 'lover') : await this.linkAsExisting(ch);
     } finally {
@@ -977,14 +982,14 @@ export class Engine extends EventTarget {
   }
 
   /** Join with a code from a partner. Requires an identity. */
-  async joinBond(code: string, onVerified: (sas: string[]) => void, signal?: AbortSignal) {
+  async joinBond(code: string, onVerified: (sas: string[], verse?: number[]) => void, signal?: AbortSignal) {
     const { nameplate, secret } = splitCode(code);
     const box = await this.api.req<Box>('POST', '/v1/pair/join', { nameplate }).catch((e) => {
       throw e instanceof ApiError && e.status === 404 ? new PairError('not_found') : e;
     });
     if (box.mode !== 'bond') throw new PairError('protocol');
     const ch = await pake(this.api, box, secret, signal);
-    onVerified(ch.sas);
+    onVerified(ch.sas, ch.verse);
     try {
       const me = this.me!;
       await ch.send({ v: 1, pid: me.pid, ik: me.ik.pub, roster: me.roster, profile: me.profile });
@@ -1039,14 +1044,14 @@ export class Engine extends EventTarget {
   }
 
   /** On a fresh device: become another device of an existing identity. */
-  async linkAsNew(code: string, onVerified: (sas: string[]) => void, signal?: AbortSignal) {
+  async linkAsNew(code: string, onVerified: (sas: string[], verse?: number[]) => void, signal?: AbortSignal) {
     const { nameplate, secret } = splitCode(code);
     const box = await this.api.req<Box>('POST', '/v1/pair/join', { nameplate }).catch((e) => {
       throw e instanceof ApiError && e.status === 404 ? new PairError('not_found') : e;
     });
     if (box.mode !== 'link') throw new PairError('protocol');
     const ch = await pake(this.api, box, secret, signal);
-    onVerified(ch.sas);
+    onVerified(ch.sas, ch.verse);
     try {
       const dsk = newSigningKey();
       await ch.send({ did: idFor(dsk.pub), dsk: b64(dsk.pub), name: this.platform.deviceName() });

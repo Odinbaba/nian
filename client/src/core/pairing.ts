@@ -6,6 +6,7 @@ import { b64, ctEqual, fromUtf8, random, unb64, utf8 } from './bytes';
 import { cpaceISK, cpaceStart, scalarMultVfy } from './cpace';
 import { aeadOpen, aeadSeal } from './protocol';
 import { sas } from './safety';
+import { sasVerseIndex } from './verse';
 
 export interface Box {
   mailbox: string;
@@ -24,6 +25,8 @@ export class PairError extends Error {
 
 export interface Channel {
   sas: string[];
+  /** 同心诗 couplet (line numbers), when the other device can show it too. */
+  verse?: number[];
   send(obj: unknown): Promise<void>;
   recv<T = any>(): Promise<T>;
   close(): Promise<void>;
@@ -83,7 +86,7 @@ export async function pake(api: Api, box: Box, secret: string, signal?: AbortSig
 
   try {
     const st = cpaceStart(utf8(secret), ci, sid);
-    await post({ t: 'Y', Y: b64(st.Y) });
+    await post({ t: 'Y', Y: b64(st.Y), v: 2 });
     const y = await next();
     if (y.t !== 'Y') throw new PairError('protocol');
     const Yo = unb64(y.Y, 32);
@@ -102,9 +105,11 @@ export async function pake(api: Api, box: Box, secret: string, signal?: AbortSig
     const kOut = hkdf(sha256, isk, sid, utf8('nian/pair/key/' + box.side), 32);
     const kIn = hkdf(sha256, isk, sid, utf8('nian/pair/key/' + other), 32);
     const code = sas(isk);
+    const verse = Number(y.v) >= 2 ? sasVerseIndex(isk) : undefined;
     isk.fill(0);
     return {
       sas: code,
+      verse,
       send: (obj) => post({ t: 'D', c: b64(aeadSeal(kOut, utf8(JSON.stringify(obj)), sid)) }),
       recv: async () => {
         const d = await next();

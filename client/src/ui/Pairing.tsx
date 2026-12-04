@@ -3,11 +3,11 @@ import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { RELATION_LABEL } from '../core/copy';
 import { PairError, formatCode } from '../core/pairing';
-import { safetyCode } from '../core/safety';
 import type { Bond, Relation } from '../core/types';
 import { burst } from './fx';
 import { I } from './icons';
 import { Avatar, KnotMark, Seg, copyText, spring, useApp } from './kit';
+import { SafetyCode, SasVerse, useCorpus, usesVerse } from './Verse';
 
 const ERR: Record<string, string> = {
   mismatch: '结绳码没有对上。请让对方重新生成一个，再试一次。',
@@ -120,6 +120,7 @@ export function SafetyGrid({ chars, size = 30 }: { chars: string[]; size?: numbe
 export function Tied({ bond, onDone, label = '开始念念' }: { bond: Bond; onDone(): void; label?: string }) {
   const { engine } = useApp();
   const me = engine.me!;
+  const verse = usesVerse(bond, useCorpus());
   useEffect(() => {
     const t = setTimeout(() => burst('knot', innerWidth / 2, innerHeight * 0.36, 1.6), 1500);
     return () => clearTimeout(t);
@@ -143,12 +144,12 @@ export function Tied({ bond, onDone, label = '开始念念' }: { bond: Bond; onD
           可以给 <b>{bond.profile.name}</b> 捎句话了。
         </div>
         <div className="section" style={{ marginTop: 22 }}>
-          <div className="h-eyebrow" style={{ marginBottom: 10 }}>
-            同心码 · 两边应完全一致
+          <div className="h-eyebrow" style={{ marginBottom: 12 }}>
+            {verse ? '同心诗 · 两边应一字不差' : '同心码 · 两边应完全一致'}
           </div>
-          <SafetyGrid chars={safetyCode(me.ik.pub, bond.ik)} size={24} />
-          <div className="small muted" style={{ marginTop: 10 }}>
-            见面或通话时，把这八个字逐个对一遍。一样，就确认了彼此的身份密钥。
+          <SafetyCode myKey={me.ik.pub} bond={bond} size={21} delay={1.6} />
+          <div className="small muted" style={{ marginTop: 12 }}>
+            {verse ? '见面或通话时，把这四句念给对方听。一字不差，就确认了彼此的身份密钥。' : '见面或通话时，把这八个字逐个对一遍。一样，就确认了彼此的身份密钥。'}
           </div>
         </div>
         <button className="btn primary block" style={{ marginTop: 24 }} onClick={onDone}>
@@ -159,7 +160,7 @@ export function Tied({ bond, onDone, label = '开始念念' }: { bond: Bond; onD
   );
 }
 
-type Phase = { k: 'loading' } | { k: 'code'; code: string; exp: number; qr: string } | { k: 'verified'; sas: string[] } | { k: 'done'; bond?: Bond } | { k: 'error'; msg: string };
+type Phase = { k: 'loading' } | { k: 'code'; code: string; exp: number; qr: string } | { k: 'verified'; sas: string[]; verse?: number[] } | { k: 'done'; bond?: Bond } | { k: 'error'; msg: string };
 
 /** Show a code for the other side to enter (partner invite or new device link). */
 export function InviteFlow({ mode, onDone }: { mode: 'bond' | 'link'; onDone(bond?: Bond): void }) {
@@ -177,7 +178,7 @@ export function InviteFlow({ mode, onDone }: { mode: 'bond' | 'link'; onDone(bon
       .invite(
         mode,
         async (code) => setPhase({ k: 'code', code, exp: Date.now() + 10 * 60e3, qr: await QRCode.toDataURL(qrPayload(code, engine.session.server), { margin: 1, width: 360, color: { dark: '#1a1020', light: '#fff5ee' }, errorCorrectionLevel: 'M' }) }),
-        (sas) => setPhase({ k: 'verified', sas }),
+        (sas, verse) => setPhase({ k: 'verified', sas, verse }),
         { relation, signal: ctl.signal },
       )
       .then((r) => setPhase({ k: 'done', bond: typeof r === 'object' ? r : undefined }))
@@ -250,9 +251,9 @@ export function InviteFlow({ mode, onDone }: { mode: 'bond' | 'link'; onDone(bon
           <motion.div key="v" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} style={{ padding: '24px 0' }}>
             <div className="h-eyebrow">握手成功 · 正在交换身份</div>
             <div style={{ margin: '18px 0' }}>
-              <SasRow sas={phase.sas} />
+              <SasVerse sas={phase.sas} verse={phase.verse} />
             </div>
-            <div className="small muted">两边看到的图案应该一样</div>
+            <div className="small muted">{phase.verse ? '两边看到的诗句应该一样' : '两边看到的图案应该一样'}</div>
           </motion.div>
         )}
         {phase.k === 'error' && (
@@ -385,7 +386,7 @@ export function JoinFlow({ mode, onDone, initial = '' }: { mode: 'bond' | 'link'
   const { engine } = useApp();
   const [code, setCode] = useState(initial);
   const [scan, setScan] = useState(false);
-  const [phase, setPhase] = useState<{ k: 'idle' } | { k: 'busy' } | { k: 'verified'; sas: string[] } | { k: 'done'; bond?: Bond } | { k: 'error'; msg: string }>({ k: 'idle' });
+  const [phase, setPhase] = useState<{ k: 'idle' } | { k: 'busy' } | { k: 'verified'; sas: string[]; verse?: number[] } | { k: 'done'; bond?: Bond } | { k: 'error'; msg: string }>({ k: 'idle' });
 
   const go = async (c: string, server?: string) => {
     if (c.length !== 8 || phase.k === 'busy' || phase.k === 'verified') return;
@@ -393,10 +394,10 @@ export function JoinFlow({ mode, onDone, initial = '' }: { mode: 'bond' | 'link'
     try {
       if (server && server !== engine.session.server && !engine.me) await engine.setServer(server);
       if (mode === 'bond') {
-        const bond = await engine.joinBond(c, (sas) => setPhase({ k: 'verified', sas }));
+        const bond = await engine.joinBond(c, (sas, verse) => setPhase({ k: 'verified', sas, verse }));
         setPhase({ k: 'done', bond });
       } else {
-        await engine.linkAsNew(c, (sas) => setPhase({ k: 'verified', sas }));
+        await engine.linkAsNew(c, (sas, verse) => setPhase({ k: 'verified', sas, verse }));
         setPhase({ k: 'done' });
       }
     } catch (e) {
@@ -440,9 +441,9 @@ export function JoinFlow({ mode, onDone, initial = '' }: { mode: 'bond' | 'link'
         <div style={{ padding: '24px 0' }}>
           <div className="h-eyebrow">握手成功 · 正在交换身份</div>
           <div style={{ margin: '18px 0' }}>
-            <SasRow sas={phase.sas} />
+            <SasVerse sas={phase.sas} verse={phase.verse} />
           </div>
-          <div className="small muted">两边看到的图案应该一样</div>
+          <div className="small muted">{phase.verse ? '两边看到的诗句应该一样' : '两边看到的图案应该一样'}</div>
         </div>
       ) : (
         <>

@@ -27,3 +27,4 @@ release/
 server/*.exe
 *.blockmap
 client/build/*.ico.tmp
+client/.verse-cache/

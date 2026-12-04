@@ -1,13 +1,13 @@
 import { motion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AVATARS, COLORS, RELATION_LABEL } from '../core/copy';
-import { safetyCode } from '../core/safety';
 import { relTime } from '../core/schedule';
 import type { Bond, Relation } from '../core/types';
 import { APP_VERSION } from '../platform';
 import { I } from './icons';
 import { Avatar, KnotMark, Seg, SheetHead, Toggle, copyText, useApp } from './kit';
-import { InviteFlow, JoinFlow, SafetyGrid } from './Pairing';
+import { InviteFlow, JoinFlow } from './Pairing';
+import { SafetyCode, useCorpus, usesVerse } from './Verse';
 import { UpdatesSheet } from './Updates';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -45,13 +45,14 @@ function Row({ icon, title, hint, right, onClick, danger }: { icon: ReactNode; t
 
 function VerifySheet({ bond }: { bond: Bond }) {
   const { engine, sheet, toast } = useApp();
+  const verse = usesVerse(bond, useCorpus());
   return (
     <div>
-      <SheetHead title="核对同心码" />
+      <SheetHead title={verse ? '核对同心诗' : '核对同心码'} />
       <div className="h-sub" style={{ marginBottom: 20 }}>
-        请 TA 打开「我们」，对一对这 8 个字。完全一致，就说明这根线上没有第三个人。
+        {verse ? '请 TA 打开「我们」，把这四句念给你听。一字不差，就说明这根线上没有第三个人。' : '请 TA 打开「我们」，对一对这 8 个字。完全一致，就说明这根线上没有第三个人。'}
       </div>
-      <SafetyGrid chars={safetyCode(engine.me!.ik.pub, bond.ik)} size={34} />
+      <SafetyCode myKey={engine.me!.ik.pub} bond={bond} size={24} />
       <div className="row" style={{ marginTop: 26 }}>
         <button
           className="btn grow"
@@ -373,7 +374,7 @@ export function Us() {
             {RELATION_LABEL[bond.relation]} · {bond.since ? `始于 ${bond.since}` : '点此设置纪念日'}
           </div>
           <div style={{ marginTop: 16 }}>
-            <SafetyGrid chars={safetyCode(me.ik.pub, bond.ik)} size={18} />
+            <SafetyCode myKey={me.ik.pub} bond={bond} compact />
           </div>
           <div className="small" style={{ marginTop: 10, color: bond.verified ? 'var(--mint)' : 'var(--amber)' }}>
             {bond.verified ? '✓ 同心码已核对' : '同心码未核对 · 点开去核对'}

@@ -7,6 +7,8 @@ export interface Profile {
   avatar: string; // emoji
   color: string; // accent hex
   at: number;
+  /** What this person's app understands (e.g. 'verse1'), so the other side can match it. */
+  caps?: string[];
 }
 
 export interface Me {
